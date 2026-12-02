@@ -67,6 +67,19 @@ test('keeps family defaults available at family scope', () => {
     assert.deepEqual(validateTemplateScopeBindings('family', bindings), [])
 })
 
+test('validates derived label fields at the scope of their inputs', () => {
+    const bindings = extractTemplateScopeBindings([
+        { type: 'text', content: '{technical_description_es} {technical_description_en}' },
+        { type: 'text', content: '{width_in} {depth_in} {height_in}' },
+    ])
+
+    assert.deepEqual(validateTemplateScopeBindings('family', bindings).map((issue) => issue.variable), [
+        'width_in', 'depth_in', 'height_in',
+    ])
+    assert.deepEqual(validateTemplateScopeBindings('reference', bindings), [])
+    assert.deepEqual(validateTemplateScopeBindings('sku', bindings), [])
+})
+
 test('searches code and name fields for every catalog scope', () => {
     const expectedSearchColumns = {
         family: ['f.family_code', 'f.family_name'],
