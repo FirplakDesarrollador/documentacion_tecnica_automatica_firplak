@@ -1,10 +1,9 @@
 'use server'
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { dbQuery, supabaseServer } from '@/lib/supabase'
-import { resetGlossaryCache } from '@/lib/engine/translator'
+import { resetGlossaryCache, type ProductPayload } from '@/lib/engine/translator'
 import { computeNameWithNamingComponents } from '@/lib/engine/namingComponentsEngine'
-import { parseProductCode } from '@/lib/engine/codeParser'
+import { parseProductCode, type ParsedCodeResult } from '@/lib/engine/codeParser'
 import {
     markNamingStaleForColor,
     markNamingStaleForGlossaryTerms,
@@ -16,6 +15,43 @@ import {
 } from '@/app/configuration/clients/actions'
 import { assertPermission } from '@/utils/auth/access'
 import { buildLabelBoxesAttr, buildPackageQuantityLabel } from '@/lib/engine/labelParts'
+import { buildIntakePatches, withoutFurnitureFields, type FamilyPackagingSettings, type ReferenceFieldDraft, type ReferenceIntakeContext } from '@/lib/engine/referenceIntake'
+import { loadReferenceIntake } from './referenceIntakeServer'
+
+type ProductWriteInput = ProductPayload & {
+    code: string
+    sap_description?: string | null
+    rh_flag?: boolean
+    bisagras?: string | null
+    width_cm?: number | string | null
+    depth_cm?: number | string | null
+    height_cm?: number | string | null
+    weight_kg?: number | string | null
+    stacking_max?: number | string | null
+    package_box_count?: number | string
+    label_box_weights_kg?: unknown[]
+    isometric_path?: string | null
+    isometric_asset_id?: string | null
+    private_label_logo_id?: string | null
+    status?: string | null
+    barcode_text?: string | null
+    reference_intake?: unknown
+    _newFamily?: {
+        name: string
+        product_type: string
+        use_destination: string
+        zone_home: string
+        manufacturing_process: string
+        assembled_default: boolean
+        rh_default: boolean
+        allowed_lines: string[]
+        intakeFields: ReferenceFieldDraft[]
+        packagingSettings: FamilyPackagingSettings
+    }
+    _newColor?: { name: string }
+    _newVersion?: Parameters<typeof upsertVersionAction>[0]
+    _newGlossaryTerms?: { es: string; en: string; category?: string }[]
+}
 
 async function assertAdminAccess() {
     await assertPermission('module:dashboard')
@@ -38,8 +74,8 @@ function normalizeCarb2(val: unknown) {
     return clean
 }
 
-async function computeProductNameByNamingType(product: any, namingType: string) {
-    const result = await computeNameWithNamingComponents(product as any, namingType)
+async function computeProductNameByNamingType(product: ProductPayload, namingType: string) {
+    const result = await computeNameWithNamingComponents(product, namingType)
 
     return {
         final_name_es: result.finalNameEs,
@@ -52,14 +88,15 @@ async function computeProductNameByNamingType(product: any, namingType: string) 
 export async function parseProductCodeAction(code: string, sapDesc: string, rhFlag: boolean) {
     await assertAdminAccess()
 
-    return await parseProductCode(code, sapDesc, rhFlag)
+    const parsed = await parseProductCode(code, sapDesc, rhFlag)
+    return { ...parsed, referenceIntake: await loadReferenceIntake(parsed) }
 }
 
-export async function translateAction(nameEs: string, ctx?: any, force: boolean = false) {
+export async function translateAction(nameEs: string, ctx?: Record<string, unknown>, force: boolean = false) {
     await assertAdminAccess()
 
     if (ctx) {
-        const result = await computeNameWithNamingComponents({ ...ctx, final_name_es: nameEs } as any, 'final_complete_name', force)
+        const result = await computeNameWithNamingComponents({ ...ctx, final_name_es: nameEs }, 'final_complete_name', force)
         return result.translation
     }
     return { translatedName: '', missingTerms: [], isValid: false, errorReason: 'Motor adaptativo requiere el objeto producto completo.', warnings: [], fieldTranslations: {} }
@@ -102,8 +139,8 @@ export async function upsertColorAction(code: string, name: string) {
 }
 
 function buildCreateProductV6Payload(
-    data: any,
-    parsed: any,
+    data: ProductWriteInput,
+    parsed: ParsedCodeResult,
     isPrivate: boolean,
     clientName: string | null,
     sap_description_recommended_es: string,
@@ -112,7 +149,8 @@ function buildCreateProductV6Payload(
     final_base_name_en: string,
     final_complete_name_es: string,
     final_complete_name_en: string,
-    existingRefAttrs: Record<string, any> = {}
+    existingRefAttrs: Record<string, unknown>,
+    intake: ReturnType<typeof buildIntakePatches>
 ) {
     const normalizedPrivateName = (clientName && String(clientName).trim() !== '' && String(clientName).toUpperCase() !== 'NA')
         ? String(clientName).trim()
@@ -120,10 +158,10 @@ function buildCreateProductV6Payload(
     const packageBoxCount = Math.max(1, Math.min(20, parseInt(String(data.package_box_count || '1'), 10) || 1))
     const referenceWeightKg = packageBoxCount > 1
         ? buildLabelBoxesAttr(data.label_box_weights_kg || [], packageBoxCount)
-        : (data.weight_kg ? parseFloat(data.weight_kg) : null)
+        : (data.weight_kg ? parseFloat(String(data.weight_kg)) : null)
 
     // ref_attrs = verdad de la referencia (solo del form + existente, SIN overrides de versión)
-    const refAttrs: Record<string, any> = {
+    const formAttributes = {
         carb2: data.carb2 ? normalizeCarb2(data.carb2) : (existingRefAttrs.carb2 || 'NA'),
         bisagras: data.bisagras || (existingRefAttrs.bisagras || 'NA'),
         canto_puertas: data.canto_puertas ? normalizeCanto(data.canto_puertas) : (existingRefAttrs.canto_puertas || 'NA'),
@@ -136,17 +174,22 @@ function buildCreateProductV6Payload(
         door_color_text: data.door_color_text || (existingRefAttrs.door_color_text || 'NA'),
         q_package: buildPackageQuantityLabel(packageBoxCount),
     }
+    const refAttrs = {
+        ...(intake.isMarble ? withoutFurnitureFields(formAttributes) : formAttributes),
+        ...intake.referencePatch,
+    }
 
     // version_attrs = overrides del version-code (MRH) + GVR + marca propia
-    const versionAttrs: Record<string, any> = {};
+    const versionAttrs: Record<string, unknown> = {};
     if (isPrivate && normalizedPrivateName) {
         versionAttrs.private_label_client_name = normalizedPrivateName;
     }
     if (parsed._version_overrides) {
-        Object.assign(versionAttrs, parsed._version_overrides);
+        Object.assign(versionAttrs, intake.isMarble ? withoutFurnitureFields(parsed._version_overrides) : parsed._version_overrides);
     }
+    Object.assign(versionAttrs, intake.versionPatch)
       
-    const payload: any = {
+    const payload = {
         reference: {
             reference_code: parsed.ref_code,
             family_code: parsed.familia_code,
@@ -155,11 +198,11 @@ function buildCreateProductV6Payload(
             line: data.line || parsed.line || null,
             commercial_measure: data.commercial_measure || null,
             special_label: data.special_label || parsed.special_label || 'NA',
-            width_cm: data.width_cm ? parseFloat(data.width_cm) : null,
-            depth_cm: data.depth_cm ? parseFloat(data.depth_cm) : null,
-            height_cm: data.height_cm ? parseFloat(data.height_cm) : null,
+            width_cm: data.width_cm ? parseFloat(String(data.width_cm)) : null,
+            depth_cm: data.depth_cm ? parseFloat(String(data.depth_cm)) : null,
+            height_cm: data.height_cm ? parseFloat(String(data.height_cm)) : null,
             weight_kg: referenceWeightKg,
-            stacking_max: data.stacking_max ? parseInt(data.stacking_max) : null,
+            stacking_max: data.stacking_max ? parseInt(String(data.stacking_max), 10) : null,
             isometric_path: data.isometric_path || null,
             isometric_asset_id: data.isometric_asset_id || null,
             ref_attrs: refAttrs
@@ -184,14 +227,11 @@ function buildCreateProductV6Payload(
             final_complete_name_en,
             barcode_text: data.barcode_text || parsed.barcode_text || null,
             barcode_path: null,
-            sku_attrs: {
+            sku_attrs: intake.isMarble ? {} : {
                 door_color_text: data.door_color_text || 'NA'
             }
-        }
-    }
-
-    if (data._newFamily && parsed.familia_code) {
-        payload.family = {
+        },
+        ...(intake.newSchema && data._newFamily && parsed.familia_code ? { family: {
             family_code: parsed.familia_code,
             family_name: data._newFamily.name || parsed.familia_code,
             product_type: data._newFamily.product_type || null,
@@ -200,8 +240,10 @@ function buildCreateProductV6Payload(
             manufacturing_process: data._newFamily.manufacturing_process || 'FABRICADO',
             assembled_default: data._newFamily.assembled_default ? true : false,
             rh_default: data._newFamily.rh_default ? true : false,
-            allowed_lines: data._newFamily.allowed_lines || []
-        }
+            allowed_lines: data._newFamily.allowed_lines || [],
+            ref_attrs_schema: intake.newSchema ?? {},
+            use_legacy_ref_attrs_schema: !intake.isMarble,
+        } } : {}),
     }
 
     if (!payload.reference.family_code) throw new Error("reference.family_code is missing")
@@ -212,12 +254,56 @@ function buildCreateProductV6Payload(
 
     return payload;
 }
-export async function createProductAction(data: any) {
+
+async function saveProductTransaction(payload: ReturnType<typeof buildCreateProductV6Payload>) {
+    const catalog = supabaseServer as unknown as {
+        rpc: (name: 'create_product_v6_transaction', args: { payload: typeof payload }) => Promise<{
+            data: { sku_id?: string } | null
+            error: { message: string } | null
+        }>
+    }
+    const { data, error } = await catalog.rpc('create_product_v6_transaction', { payload })
+    if (error) throw new Error(`Transaction failed: ${error.message}`)
+    const id = data?.sku_id
+    if (!id) throw new Error('El catálogo no confirmó el identificador del SKU guardado.')
+    return id
+}
+
+function attributesMatch(actual: Record<string, unknown>, expected: Record<string, unknown>) {
+    return Object.entries(expected).every(([key, value]) => Object.hasOwn(actual, key) && Object.is(actual[key], value))
+}
+
+async function verifyIntakeAfterSave(
+    parsed: ParsedCodeResult,
+    previous: ReferenceIntakeContext,
+    intake: ReturnType<typeof buildIntakePatches>,
+    code: string,
+) {
+    const schema = intake.newSchema ?? previous.schema
+    if (!Object.keys(schema).length) return null
+
+    const confirmed = await loadReferenceIntake(parsed).catch(() => null)
+    const relevant = (attrs: Record<string, unknown>) => Object.fromEntries(Object.entries(attrs).filter(([key]) => Object.hasOwn(schema, key)))
+    const schemaMatches = Object.entries(schema).every(([key, field]) => {
+        const current = confirmed?.schema[key]
+        return current?.type === field.type && current.label === field.label && current.required === field.required
+    })
+    if (!confirmed?.referenceExists || !schemaMatches ||
+        !attributesMatch(confirmed.referenceAttrs, { ...relevant(previous.referenceAttrs), ...intake.referencePatch }) ||
+        !attributesMatch(confirmed.versionAttrs, { ...relevant(previous.versionAttrs), ...intake.versionPatch })) {
+        throw new Error(`Guardado pendiente de verificar para ${code}. Revisa los atributos registrados.`)
+    }
+    return confirmed
+}
+
+export async function createProductAction(data: ProductWriteInput) {
     await assertAdminAccess()
 
     if (!data.code) throw new Error('Code is required')
 
     const parsed = await parseProductCode(data.code, data.sap_description, data.rh_flag)
+    const intakeContext = await loadReferenceIntake(parsed)
+    const intake = buildIntakePatches(intakeContext, data.reference_intake, data._newFamily)
 
     const workingProduct = {
         code: data.code,
@@ -247,9 +333,10 @@ export async function createProductAction(data: any) {
         workingProduct.rh_flag = workingProduct.rh === 'RH';
     }
 
-    const baseName = await computeProductNameByNamingType(workingProduct, 'final_base_name')
-    const completeName = await computeProductNameByNamingType(workingProduct, 'final_complete_name')
-    const sapName = await computeProductNameByNamingType(workingProduct, 'sap_description_recommended')
+    const namingInput = intake.isMarble ? withoutFurnitureFields(workingProduct) : workingProduct
+    const baseName = await computeProductNameByNamingType(namingInput, 'final_base_name')
+    const completeName = await computeProductNameByNamingType(namingInput, 'final_complete_name')
+    const sapName = await computeProductNameByNamingType(namingInput, 'sap_description_recommended')
     const sap_description_recommended_es = sapName.final_name_es || completeName.final_name_es
     const sap_description_recommended_en = sapName.final_name_en || completeName.final_name_en
     const final_name_es = completeName.final_name_es
@@ -298,24 +385,6 @@ export async function createProductAction(data: any) {
         }
     }
 
-    // Consultar ref_attrs existente para preservar la verdad de la referencia
-    let existingRefAttrs: Record<string, any> = {};
-    if (parsed.familia_code && parsed.ref_code) {
-        try {
-            const refRows = await dbQuery(
-                `SELECT ref_attrs FROM public.product_references 
-                 WHERE family_code = $1 AND reference_code = $2 LIMIT 1`,
-                [parsed.familia_code, parsed.ref_code]
-            );
-            if (refRows && refRows.length > 0) {
-                const raw = refRows[0].ref_attrs;
-                existingRefAttrs = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
-            }
-        } catch (e) {
-            console.error('createProductAction: error querying existing ref_attrs', e);
-        }
-    }
-
     const payload = buildCreateProductV6Payload(
         data,
         parsed,
@@ -327,27 +396,29 @@ export async function createProductAction(data: any) {
         baseName.final_name_en,
         completeName.final_name_es,
         completeName.final_name_en,
-        existingRefAttrs
+        intakeContext.referenceAttrs,
+        intake
     )
 
     if (data._newColor && (data.color_code || parsed.color_code)) {
         const cCode = data.color_code || parsed.color_code
-        await upsertColorAction(cCode, data._newColor.name)
+        if (cCode) await upsertColorAction(cCode, data._newColor.name)
     }
 
     if (data._newVersion) {
         await upsertVersionAction({
             version_code: data._newVersion.version_code,
             version_description: data._newVersion.version_description,
-            automatic_version_rules: data._newVersion.automatic_version_rules || {},
+            automatic_version_rules: intake.isMarble
+                ? withoutFurnitureFields(data._newVersion.automatic_version_rules ?? {})
+                : data._newVersion.automatic_version_rules ?? {},
             product_types: data._newVersion.product_types || [],
             status: 'ACTIVO',
             isNew: true
         })
     }
 
-    const { data: result, error } = await (supabaseServer as any).rpc('create_product_v6_transaction', { payload })
-    if (error) throw new Error(`Transaction failed: ${error.message}`)
+    const id = await saveProductTransaction(payload)
 
     // Propagar Isométrico
     if (data.isometric_path && parsed.familia_code && parsed.ref_code) {
@@ -367,7 +438,8 @@ export async function createProductAction(data: any) {
         await processNamingJobsInline()
     }
 
-    return { ...data, final_name_es, final_name_en, id: result?.sku_id }
+    const confirmed = await verifyIntakeAfterSave(parsed, intakeContext, intake, data.code)
+    return { ...data, final_name_es, final_name_en, id, confirmedReferenceIntake: confirmed }
 }
 
 
@@ -468,7 +540,7 @@ export async function checkProductExistsAction(code?: string, sapDesc?: string) 
 
 
 export async function batchCreateColorVariantsAction(
-    originalProduct: any,
+    originalProduct: ProductWriteInput,
     colors: { code: string, name: string, isNew: boolean }[]
 ) {
     await assertAdminAccess()
@@ -512,9 +584,12 @@ export async function batchCreateColorVariantsAction(
                 Object.assign(workingProduct, parsed._version_overrides);
                 workingProduct.rh_flag = workingProduct.rh === 'RH';
             }
-            const baseName = await computeProductNameByNamingType(workingProduct, 'final_base_name')
-            const completeName = await computeProductNameByNamingType(workingProduct, 'final_complete_name')
-            const sapName = await computeProductNameByNamingType(workingProduct, 'sap_description_recommended')
+            const context = await loadReferenceIntake(parsed)
+            const intake = buildIntakePatches(context, { packagingScope: 'inherit' }, undefined)
+            const namingInput = intake.isMarble ? withoutFurnitureFields(workingProduct) : workingProduct
+            const baseName = await computeProductNameByNamingType(namingInput, 'final_base_name')
+            const completeName = await computeProductNameByNamingType(namingInput, 'final_complete_name')
+            const sapName = await computeProductNameByNamingType(namingInput, 'sap_description_recommended')
             const sap_description_recommended_es = sapName.final_name_es || completeName.final_name_es
             const sap_description_recommended_en = sapName.final_name_en || completeName.final_name_en
             const final_name_es = completeName.final_name_es
@@ -523,23 +598,6 @@ export async function batchCreateColorVariantsAction(
             const clientNameRaw = originalProduct.private_label_client_name ? String(originalProduct.private_label_client_name).trim() : ''
             const isPrivate = clientNameRaw !== '' && clientNameRaw.toUpperCase() !== 'NA'
             
-            let batchExistingRefAttrs: Record<string, any> = {};
-            if (parsed.familia_code && parsed.ref_code) {
-                try {
-                    const refRows = await dbQuery(
-                        `SELECT ref_attrs FROM public.product_references 
-                         WHERE family_code = $1 AND reference_code = $2 LIMIT 1`,
-                        [parsed.familia_code, parsed.ref_code]
-                    );
-                    if (refRows && refRows.length > 0) {
-                        const raw = refRows[0].ref_attrs;
-                        batchExistingRefAttrs = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
-                    }
-                } catch (e) {
-                    console.error('batchCreateColorVariantsAction: error querying existing ref_attrs', e);
-                }
-            }
-
             const payload = buildCreateProductV6Payload(
                 workingProduct, 
                 parsed, 
@@ -551,20 +609,21 @@ export async function batchCreateColorVariantsAction(
                 baseName.final_name_en,
                 completeName.final_name_es,
                 completeName.final_name_en,
-                batchExistingRefAttrs
+                context.referenceAttrs,
+                intake
             )
             
             payload.sku.barcode_text = null
             
-            const { data: result, error } = await (supabaseServer as any).rpc('create_product_v6_transaction', { payload })
-            if (error) throw new Error(`Transaction failed: ${error.message}`)
+            const id = await saveProductTransaction(payload)
+            await verifyIntakeAfterSave(parsed, context, intake, newSkuCode)
             
             results.push({ 
                 color_code: color.code, 
                 color_name: color.name, 
                 sku: newSkuCode, 
                 success: true,
-                product: { ...workingProduct, final_name_es, final_name_en, id: result?.sku_id }
+                product: { ...workingProduct, final_name_es, final_name_en, id }
             })
             
         } catch (error) {

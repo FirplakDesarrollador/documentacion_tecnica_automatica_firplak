@@ -9,7 +9,6 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createProductAction, getUniquePropertiesAction, parseProductCodeAction, translateAction, checkProductExistsAction } from './actions'
 import { getClientsAction } from '@/app/configuration/clients/actions'
-import { checkFamilyExistsAction } from '@/app/families/actions'
 import { checkVersionExistsAction } from '@/app/rules/versions/actions'
 import { saveGlossaryTermsAction } from '@/app/configuration/glossary/actions'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -25,6 +24,12 @@ import { PostSaveExportModal } from './PostSaveExportModal'
 import { MultiColorCreationModal } from './MultiColorCreationModal'
 import { cn } from '@/lib/utils'
 import { getLabelBoxTotal, getLabelBoxWeightsKg, normalizeWeightKgTotal } from '@/lib/engine/labelParts'
+import { FamilyIntakeEditor } from '@/components/catalog/FamilyIntakeEditor'
+import { ReferenceIntakeFields } from './ReferenceIntakeFields'
+import {
+    defineIntakeFields, EMPTY_PACKAGING_SETTINGS, hasPackagingProfile, isPackagingField, readFamilyAttributeValues, readPackagingValues, usesMarbleIntake,
+    withoutFurnitureFields, type PackagingScope, type ReferenceFieldDraft, type ReferenceIntakeContext, type ReferenceIntakeSchema,
+} from '@/lib/engine/referenceIntake'
 
 type ProductFormInitialData = Partial<PrismaProduct> & Record<string, unknown> & {
     private_label_logo_id?: string | null
@@ -101,6 +106,13 @@ const DIMENSION_SOURCE_LABELS: Record<string, string> = {
     historic_reference: 'Heredadas de referencia',
 }
 
+function readIntakeInputs(context: ReferenceIntakeContext, scope: PackagingScope) {
+    const versionPackaging = Object.fromEntries(Object.entries(context.versionAttrs).filter(([key]) => isPackagingField(key)))
+    const values = scope === 'reference' ? context.referenceAttrs : { ...context.referenceAttrs, ...versionPackaging }
+    return Object.fromEntries(Object.entries(values).filter(([key]) => Object.hasOwn(context.schema, key))
+        .map(([key, value]) => [key, value == null ? '' : String(value)]))
+}
+
 export function ProductForm({ initialData, backHref, readOnly = false }: ProductFormProps) {
     const isEdit = !!initialData
     const router = useRouter()
@@ -115,6 +127,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         matchType: 'code' | 'sap_description' | 'both' | 'unknown'
     } | null>(null)
     const [isConfirmingSave, setIsConfirmingSave] = useState(false)
+    const [saving, setSaving] = useState(false)
     const [savedProduct, setSavedProduct] = useState<Record<string, unknown> | null>(null)
     const [showExportModal, setShowExportModal] = useState(false)
     const [showMultiColorModal, setShowMultiColorModal] = useState(false)
@@ -215,6 +228,13 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         manufacturing_process: ''
     })
     const [familySaved, setFamilySaved] = useState(false)
+    const [familyIntakeFields, setFamilyIntakeFields] = useState<ReferenceFieldDraft[]>([])
+    const [familyPackagingSettings, setFamilyPackagingSettings] = useState(EMPTY_PACKAGING_SETTINGS)
+    const [newFamilySchema, setNewFamilySchema] = useState<ReferenceIntakeSchema>({})
+    const [intakeContext, setIntakeContext] = useState<ReferenceIntakeContext | null>(null)
+    const [analyzedCode, setAnalyzedCode] = useState('')
+    const [referenceValues, setReferenceValues] = useState<Record<string, string>>({})
+    const [packagingScope, setPackagingScope] = useState<PackagingScope>('reference')
     const [isNewColor, setIsNewColor] = useState(false)
     const [colorData, setColorData] = useState({ name: '' })
     const [colorSaved, setColorSaved] = useState(false)
@@ -245,7 +265,6 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         { key: 'height_cm', label: 'Alto (cm)', group: 'Dimensiones', type: 'number' },
     ]
 
-    const OVERRIDE_GROUPS = Array.from(new Set(OVERRIDE_FIELDS.map(f => f.group)))
     const packageBoxCount = Math.max(1, Math.min(20, parseInt(String(formData.package_box_count || '1'), 10) || 1))
     const labelBoxWeightInputs = packageBoxCount > 1
         ? Array.from({ length: packageBoxCount }, (_, index) => formData.label_box_weights_kg[index] || '')
@@ -259,6 +278,13 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         ? dimensionSources[0]
         : null
     const dimensionSourceLabel = dimensionSource ? DIMENSION_SOURCE_LABELS[dimensionSource] : null
+    const isMarble = intakeContext?.familyExists
+        ? intakeContext.isMarble
+        : usesMarbleIntake(isNewFamily ? familyData.product_type : formData.product_type, familyData.manufacturing_process)
+    const intakeSchema = isNewFamily ? newFamilySchema : intakeContext?.schema ?? {}
+    const versionHasPackaging = hasPackagingProfile(intakeSchema, intakeContext?.versionAttrs)
+    const hasSavedPackaging = versionHasPackaging || hasPackagingProfile(intakeSchema, intakeContext?.referenceAttrs)
+    const OVERRIDE_GROUPS = Array.from(new Set(OVERRIDE_FIELDS.map(f => f.group))).filter(group => !isMarble || group !== 'Material')
 
     // Cargar reglas y opciones una vez
     useEffect(() => {
@@ -275,9 +301,9 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         })
     }, [isEdit, initialData])
     
-    const handleCheckDupe = async (onSuccess: () => void) => {
+    const handleCheckDupe = async (onSuccess: () => Promise<void>) => {
         if (isEdit) {
-            onSuccess(); // No checking dupes in edit mode
+            await onSuccess(); // No checking dupes in edit mode
             return;
         }
         if (!formData.code && !formData.sap_description) {
@@ -288,7 +314,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         if (exist) {
             setDupeAlertModal(exist)
         } else {
-            onSuccess()
+            await onSuccess()
         }
     }
 
@@ -319,13 +345,20 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
     }
 
     const handleAutoProcess = async () => {
-        handleCheckDupe(async () => {
+        await handleCheckDupe(async () => {
             const formatError = validateSkuFormat(formData.code);
             if (formatError) {
                 toast.error("Código inválido", { description: formatError + ' Formato requerido: FAM-REF-VER-COL' });
                 return;
             }
                 const parsed = await parseProductCodeAction(formData.code, formData.sap_description, formData.rh === 'RH')
+                const context = parsed.referenceIntake
+                const hasPackaging = hasPackagingProfile(context.schema, context.versionAttrs) || hasPackagingProfile(context.schema, context.referenceAttrs)
+                const scope = hasPackaging ? 'inherit' : 'reference'
+                setIntakeContext(context)
+                setAnalyzedCode(formData.code)
+                setPackagingScope(scope)
+                setReferenceValues(readIntakeInputs(context, scope))
                 
                 let colorName = formData.color_name
                 if (parsed.color_code && parsed.color_code !== formData.color_code) {
@@ -359,6 +392,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                     width_cm: parsed.width_cm !== null ? String(parsed.width_cm) : prev.width_cm,
                     depth_cm: parsed.depth_cm !== null ? String(parsed.depth_cm) : prev.depth_cm,
                     height_cm: parsed.height_cm !== null ? String(parsed.height_cm) : prev.height_cm,
+                    stacking_max: context.stackingMax != null ? String(context.stackingMax) : prev.stacking_max,
                     weight_kg: parsed.weight_kg !== null ? String(parsed.weight_kg) : prev.weight_kg,
                     use_destination: parsed.use_destination || prev.use_destination || '',
                     zone_home: parsed.zone_home || prev.zone_home || '',
@@ -404,9 +438,12 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 }
 
                 // Verificación de Familia
-                const familyExists = await checkFamilyExistsAction(formData.code)
-                if (!familyExists) {
+                if (!context.familyExists) {
                     setIsNewFamily(true)
+                    setFamilySaved(false)
+                    setFamilyIntakeFields([])
+                    setFamilyPackagingSettings(EMPTY_PACKAGING_SETTINGS)
+                    setNewFamilySchema({})
                     const guessedType = parsed.product_type || 'MUEBLE'
                     const guessedZone = parsed.zone_home || 'ZONA'
                     
@@ -455,7 +492,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                         setIsNewVersion(true)
                         const guessedTypes = formData.product_type ? [formData.product_type] : (parsed.product_type ? [parsed.product_type] : [])
                         const prefillRules: Record<string, string> = {}
-                        if (parsed.rh && parsed.rh !== 'NA') prefillRules.rh = parsed.rh
+                        if (!context.isMarble && parsed.rh && parsed.rh !== 'NA') prefillRules.rh = parsed.rh
                         if (parsed.version_label && parsed.version_label !== 'NA') prefillRules.version_label = parsed.version_label
                         if (parsed.private_label_client_name) prefillRules.private_label_client_name = parsed.private_label_client_name
                         setVersionData({
@@ -470,7 +507,8 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 }
 
                 // Verificación de Glosario Adaptativo
-                const trans = await translateAction(parsed.final_name_es || '', { ...formData, ...parsed })
+                const namingInput = { ...formData, ...parsed }
+                const trans = await translateAction(parsed.final_name_es || '', context.isMarble ? withoutFurnitureFields(namingInput) : namingInput)
                 
                 const missing = trans.missingTerms || []
                 const rtMissing = missing.find(m => m.startsWith('RESOLVED_TYPE_MISSING:'))
@@ -499,7 +537,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 } else {
                     toast.success("Datos completados automáticamente.")
                 }
-        })
+        }).catch(error => toast.error(error instanceof Error ? error.message : 'No se pudo analizar el producto.'))
     }
 
     const renderCreatableSelect = <T extends Record<string, unknown>>(
@@ -623,11 +661,12 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
 
     const handleGenerateNames = useCallback(async (force: boolean = false) => {
         if (rules.length > 0) {
-            const evalResult = evaluateProductRules(formData as unknown as PrismaProduct, rules)
+            const namingInput = isMarble ? withoutFurnitureFields(formData) : formData
+            const evalResult = evaluateProductRules(namingInput as unknown as PrismaProduct, rules)
             const finalEs = evalResult.finalNameEs
 
             if (finalEs !== formData.final_name_es || force) {
-                const { translatedName, isValid, missingTerms } = await translateAction(finalEs, formData, force)
+                const { translatedName, isValid, missingTerms } = await translateAction(finalEs, namingInput, force)
 
                 const missing = missingTerms || []
                 const rtMissing = missing.find(m => m.startsWith('RESOLVED_TYPE_MISSING:'))
@@ -653,25 +692,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 }))
             }
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- individual formData fields listed below; formData itself omitted to prevent infinite loop
-    }, [
-        rules,
-        formData.product_name, formData.color_code, formData.line,
-        formData.designation, formData.commercial_measure, formData.accessory_text,
-        formData.rh, formData.assembled_flag, formData.canto_puertas,
-        formData.carb2, formData.bisagras, formData.special_label, formData.door_color_text,
-        formData.product_type, formData.zone_home, formData.use_destination,
-        formData.version_label,
-        formData.final_name_es,
-        formData.code, formData.sap_description,
-        formData.width_cm, formData.depth_cm, formData.height_cm, formData.weight_kg,
-        formData.stacking_max, formData.final_name_en,
-        formData.familia_code, formData.ref_code, formData.version_code,
-        formData.isometric_path, formData.barcode_text, formData.armado_con_lvm,
-        formData.status,
-        setFormData, setResolvedTypeMissing, setMissingGlossaryTerms,
-        evaluateProductRules, translateAction, toast
-    ])
+    }, [formData, isMarble, rules])
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -680,16 +701,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
             }
         }, 800);
         return () => clearTimeout(timer);
-    }, [
-        formData.product_name, formData.color_code, formData.line, 
-        formData.designation, formData.commercial_measure, formData.accessory_text,
-        formData.rh, formData.assembled_flag, formData.canto_puertas,
-        formData.carb2, formData.bisagras, formData.special_label, formData.door_color_text,
-        formData.product_type, formData.zone_home, formData.use_destination,
-        formData.version_label,
-        rules.length,
-        handleGenerateNames
-    ]);
+    }, [formData.product_name, rules.length, handleGenerateNames]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
@@ -740,7 +752,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         try {
             const res = await saveGlossaryTermsAction(termsToSave)
             if (res.success) {
-                toast.success("Sistema actualizado. Regenerando bilingüe...")
+                toast.success(res.message ?? 'Traducción confirmada.')
                 
                 // Limpiamos estados locales inmediatamente para ocultar el cuadro azul
                 setMissingGlossaryTerms([])
@@ -748,7 +760,9 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 setGlossaryDefinitions({})
                 
                 // Forzamos regeneración inmediata invalidando caché
-                await handleGenerateNames(true)
+                await handleGenerateNames(true).catch(() => {
+                    toast.error('El término está registrado. Usa Refrescar para actualizar el nombre en inglés.')
+                })
             } else {
                 toast.error(res.message)
             }
@@ -758,6 +772,8 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
     }
 
     const onActualSubmit = async () => {
+        if (saving) return
+        setSaving(true)
         try {
             const effectivePrivateName = (() => {
                 const versionName = String(versionPrivateLabelName || '').trim()
@@ -772,7 +788,8 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
             const payload = { 
                 ...formData, 
                 color_name: getEffectiveColorName(),
-                _newFamily: isNewFamily ? familyData : undefined,
+                _newFamily: isNewFamily ? { ...familyData, intakeFields: familyIntakeFields, packagingSettings: familyPackagingSettings } : undefined,
+                reference_intake: { packagingScope, values: referenceValues },
                 _newColor: isNewColor ? colorData : undefined,
                 _newVersion: isNewVersion ? versionData : undefined,
                 private_label_client_name: effectivePrivateName || null,
@@ -810,7 +827,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 if (res) {
                     setSavedProduct(res);
                     setShowMultiColorModal(true);
-                    toast.success("Producto guardado correctamente");
+                    toast.success(res.confirmedReferenceIntake ? "Producto y atributos verificados" : "Producto guardado correctamente");
                 } else {
                     toast.error("Error al guardar: No se pudo crear el registro.");
                 }
@@ -819,6 +836,8 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
             const message = err instanceof Error ? err.message : String(err);
             if (message.includes('NEXT_REDIRECT')) return; 
             toast.error("Error al guardar: " + message);
+        } finally {
+            setSaving(false)
         }
     }
 
@@ -829,6 +848,10 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         const saveFormatError = validateSkuFormat(formData.code);
         if (saveFormatError) {
             toast.error("Código inválido", { description: saveFormatError })
+            return
+        }
+        if (!isEdit && analyzedCode !== formData.code) {
+            toast.error('Analiza el código actual antes de guardar.')
             return
         }
         // SAP description es obligatoria SOLO si NO es herencia por sku_base
@@ -903,6 +926,18 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 toast.error("Proceso de manufactura de la nueva familia obligatorio")
                 return
             }
+            if (!familySaved) {
+                toast.error('Aplica la configuración de la nueva familia antes de guardar.')
+                return
+            }
+        }
+
+        try {
+            readFamilyAttributeValues(intakeSchema, referenceValues, intakeContext?.referenceAttrs ?? {})
+            if (packagingScope !== 'inherit') readPackagingValues(intakeSchema, referenceValues, {})
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Revisa los atributos de referencia.')
+            return
         }
 
         if (isNewColor) {
@@ -1209,10 +1244,10 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                             <CardHeader className={`pb-3 border-b ${familySaved ? 'border-emerald-100' : 'border-amber-100'}`}>
                                 <CardTitle className={`text-xl font-bold ${familySaved ? 'text-emerald-900' : 'text-amber-900'} flex items-center gap-2`}>
                                     <AlertTriangle className={`w-5 h-5 ${familySaved ? 'text-emerald-600' : 'text-amber-600'}`}/>
-                                    {familySaved ? 'Configuración de Familia Guardada' : 'Configuración de Nueva Familia'} ({formData.familia_code})
+                                    {familySaved ? 'Configuración lista para guardar' : 'Configuración de Nueva Familia'} ({formData.familia_code})
                                 </CardTitle>
                                 <CardDescription className={`${familySaved ? 'text-emerald-800/80' : 'text-amber-800/80'} font-medium`}>
-                                    {familySaved ? 'Los datos de la familia han sido persistidos en el sistema.' : 'Esta familia no existe en el sistema. Debes definir sus propiedades base para continuar.'}
+                                    {familySaved ? 'Los datos de la familia se guardarán junto con el producto.' : 'Esta familia no existe en el sistema. Debes definir sus propiedades base para continuar.'}
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="p-6 space-y-6">
@@ -1288,7 +1323,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                             setFamilySaved(false)
                                         })}
                                     </div>
-                                    <div className="space-y-4 pt-6">
+                                    {!isMarble && <div className="space-y-4 pt-6">
                                         <div className="flex items-center gap-3 p-3 bg-white/60 rounded-xl border border-slate-200/50">
                                             <Checkbox 
                                                 id="rh_default"
@@ -1313,8 +1348,12 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                             />
                                             <Label htmlFor="assembled_default" className="text-sm font-bold text-slate-700 cursor-pointer">Armado por defecto</Label>
                                         </div>
-                                    </div>
+                                    </div>}
                                 </div>
+
+                                <FamilyIntakeEditor fields={familyIntakeFields} packaging={familyPackagingSettings}
+                                    onChange={fields => { setFamilyIntakeFields(fields); setFamilySaved(false) }}
+                                    onPackagingChange={settings => { setFamilyPackagingSettings(settings); setFamilySaved(false) }} />
 
                                 <div className="bg-white/40 p-4 rounded-xl border border-dashed border-slate-300">
                                     <p className="text-[10px] text-slate-500 leading-relaxed font-medium">
@@ -1334,6 +1373,8 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                         return
                                                     }
 
+                                                    const schema = defineIntakeFields(familyIntakeFields, familyPackagingSettings)
+                                                    setNewFamilySchema(schema)
                                                     // Propagar datos al producto
                                                     setFormData(prev => ({
                                                         ...prev,
@@ -1646,32 +1687,32 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                             <Label className="text-xs font-bold text-slate-500 uppercase">Medida Comercial</Label>
                                             {renderFormField('commercial_measure', datalistOptions.commercialMeasures || [], 'MEDIDA COMERCIAL')}
                                         </div>
-                                        <div className="grid gap-1.5">
+                                        {!isMarble && <><div className="grid gap-1.5">
                                             <Label className="text-xs font-bold text-slate-500 uppercase">Canto Puertas</Label>
                                             {renderFormField('canto_puertas', datalistOptions.cantoPuertas || [], 'CANTO PUERTAS')}
                                         </div>
                                         <div className="grid gap-1.5">
                                             <Label className="text-xs font-bold text-slate-500 uppercase">Material / RH</Label>
                                             {renderFormField('rh', datalistOptions.rh || [], 'MATERIAL / RH')}
-                                        </div>
+                                        </div></>}
                                         <div className="grid gap-x-4 gap-y-3 md:col-span-2 md:grid-cols-2 lg:col-span-3">
-                                            <div className="grid gap-1.5">
+                                            {!isMarble && <div className="grid gap-1.5">
                                                 <Label className="text-xs font-bold text-slate-500 uppercase">Accesorios / Rieles</Label>
                                                 {renderFormField('accessory_text', datalistOptions.accessoryTexts || [], 'ACCESORIO/RIEL')}
-                                            </div>
+                                            </div>}
                                             <div className="grid gap-1.5">
                                                 <Label className="text-xs font-bold text-slate-500 uppercase">Etiqueta Especial</Label>
                                                 {renderFormField('special_label', datalistOptions.specialLabels || [], 'ETIQUETA ESPECIAL')}
                                             </div>
                                         </div>
-                                        <div className="grid gap-1.5">
+                                        {!isMarble && <><div className="grid gap-1.5">
                                             <Label className="text-xs font-bold text-slate-500 uppercase">Bisagras</Label>
                                             {renderFormField('bisagras', datalistOptions.bisagras || [], 'BISAGRAS')}
                                         </div>
                                         <div className="grid gap-1.5">
                                             <Label className="text-xs font-bold text-slate-500 uppercase">CARB2</Label>
                                             {renderFormField('carb2', datalistOptions.carb2 || [], 'CARB2')}
-                                        </div>
+                                        </div></>}
                                         <div className="grid gap-1.5">
                                             <Label className="text-xs font-bold text-slate-500 uppercase">Zona</Label>
                                             {renderFormField('zone_home', datalistOptions.zoneHomes || [], 'ZONA')}
@@ -1693,11 +1734,32 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                 className="border-slate-200 bg-white"
                                             />
                                         </div>
-                                        <div className="grid gap-1.5">
+                                        {!isMarble && <div className="grid gap-1.5">
                                             <Label className="text-xs font-bold text-slate-500 uppercase">Color Puerta</Label>
                                             {renderFormField('door_color_text', datalistOptions.doorColorTexts || [], 'COLOR PUERTA')}
-                                        </div>
+                                        </div>}
                                     </div>
+
+                                <ReferenceIntakeFields schema={intakeSchema} values={referenceValues} scope={packagingScope}
+                                    effectiveScope={versionHasPackaging ? 'version' : 'reference'} hasSavedPackaging={hasSavedPackaging}
+                                    readOnly={readOnly}
+                                    onValue={(key, value) => setReferenceValues(previous => ({
+                                        ...previous,
+                                        [key]: value,
+                                        ...(key === 'label_panel_count' && !value ? {
+                                            label_panel_top_mm: '', label_panel_center_mm: '', label_panel_bottom_mm: '',
+                                        } : {}),
+                                    }))}
+                                    onScope={scope => {
+                                        setPackagingScope(scope)
+                                        if (intakeContext) {
+                                            const saved = readIntakeInputs(intakeContext, scope)
+                                            setReferenceValues(previous => ({
+                                                ...Object.fromEntries(Object.entries(previous).filter(([key]) => !isPackagingField(key))),
+                                                ...Object.fromEntries(Object.entries(saved).filter(([key]) => isPackagingField(key))),
+                                            }))
+                                        }
+                                    }} />
 
                                 {labelBoxWeightInputs.length > 0 && (
                                     <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4">
@@ -1738,7 +1800,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                         <div className="flex flex-col lg:flex-row items-center justify-between gap-3">
                                             {/* Technical Flags Group */}
                                             <div className="flex flex-wrap items-center gap-4 p-2 px-3 bg-slate-50 rounded-xl border border-slate-100 w-full lg:w-auto">
-                                                <div className="flex items-center space-x-2">
+                                                {!isMarble && <div className="flex items-center space-x-2">
                                                     <Checkbox 
                                                         id="assembled_flag" 
                                                         checked={formData.assembled_flag} 
@@ -1746,7 +1808,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                         disabled={readOnly || isFieldLocked('assembled_flag')}
                                                     />
                                                     <Label htmlFor="assembled_flag" className={`text-xs font-bold ${isFieldLocked('assembled_flag') ? 'text-slate-400' : 'text-slate-700'} cursor-pointer`}>Es Armado</Label>
-                                                </div>
+                                                </div>}
 
                                                 <div className="flex items-center space-x-2 border-l border-slate-200 pl-4">
                                                     <Checkbox 
@@ -1936,7 +1998,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                         <CardDescription>Vista previa de cómo aparecerán los nombres en los documentos.</CardDescription>
                                     </div>
                                     {!readOnly && (
-                                        <Button type="button" onClick={() => handleGenerateNames()} className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm mt-0 text-xs h-8">
+                                        <Button type="button" onClick={() => handleGenerateNames(true).catch(() => toast.error('No se pudo actualizar la nomenclatura.'))} className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm mt-0 text-xs h-8">
                                             Refrescar
                                         </Button>
                                     )}
@@ -1975,11 +2037,11 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                             <Input type="number" step="0.1" name="width_cm" value={formData.width_cm} onChange={handleChange} className={`border-orange-200 bg-orange-50/20 ${lockedInputClass('width_cm')}`} disabled={readOnly || isFieldLocked('width_cm')} />
                                         </div>
                                         <div className="grid gap-1.5">
-                                            <Label className="text-xs font-bold text-slate-500 uppercase">Fondo (cm)</Label>
+                                            <Label className="text-xs font-bold text-slate-500 uppercase">{isMarble ? 'Largo (cm)' : 'Fondo (cm)'}</Label>
                                             <Input type="number" step="0.1" name="depth_cm" value={formData.depth_cm} onChange={handleChange} className={`border-orange-200 bg-orange-50/20 ${lockedInputClass('depth_cm')}`} disabled={readOnly || isFieldLocked('depth_cm')} />
                                         </div>
                                         <div className="grid gap-1.5">
-                                            <Label className="text-xs font-bold text-slate-500 uppercase">Alto (cm)</Label>
+                                            <Label className="text-xs font-bold text-slate-500 uppercase">{isMarble ? 'Alto total (cm)' : 'Alto (cm)'}</Label>
                                             <Input type="number" step="0.1" name="height_cm" value={formData.height_cm} onChange={handleChange} className={`border-orange-200 bg-orange-50/20 ${lockedInputClass('height_cm')}`} disabled={readOnly || isFieldLocked('height_cm')} />
                                         </div>
                                         <div className="grid gap-1.5">
@@ -2016,14 +2078,14 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                 </Link>
                                 <Button 
                                     onClick={handleSaveClick} 
-                                    disabled={readOnly || isEdit}
+                                    disabled={readOnly || isEdit || saving}
                                     className={cn(
                                         "h-11 px-10 font-bold shadow-lg gap-2 text-white",
                                         (readOnly || isEdit) ? "bg-slate-300 cursor-not-allowed shadow-none" : 'bg-slate-900 hover:bg-slate-800'
                                     )}
                                 >
                                     <Save className="w-4 h-4" />
-                                    {isEdit ? 'Modo Consulta' : 'Guardar Producto'}
+                                    {isEdit ? 'Modo Consulta' : saving ? 'Guardando…' : 'Guardar Producto'}
                                 </Button>
                             </div>
                         </>

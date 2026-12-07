@@ -1,5 +1,7 @@
 'use server';
 
+import { defineIntakeFields, readIntakeFields, type FamilyPackagingSettings, type ReferenceFieldDraft } from '@/lib/engine/referenceIntake';
+
 import { supabaseServer, dbQuery } from '@/lib/supabase';
 import {
   markNamingStaleForFamilies,
@@ -77,6 +79,8 @@ type FamilyUpsertInput = {
   rh_default?: boolean;
   assembled_default?: boolean;
   manufacturing_process?: string | null;
+  intakeFields?: ReferenceFieldDraft[];
+  packagingSettings?: FamilyPackagingSettings;
 };
 
 function formatPGArray(arr: string[] | null | undefined) {
@@ -131,22 +135,15 @@ export async function upsertFamilyAction(data: FamilyUpsertInput) {
   await assertAdminAccess();
 
   if (!data.code) throw new Error('Family code is required');
+  const intake = defineIntakeFields(data.intakeFields, data.packagingSettings);
 
   const query = `
     INSERT INTO public.families (
       family_code, family_name, product_type, use_destination, zone_home,
-      allowed_lines, rh_default, assembled_default, manufacturing_process
+      allowed_lines, rh_default, assembled_default, manufacturing_process, ref_attrs_schema
     )
     VALUES (
-      '${data.code.replace(/'/g, "''")}',
-      ${data.name ? `'${data.name.replace(/'/g, "''")}'` : 'NULL'},
-      ${data.product_type ? `'${data.product_type}'` : 'NULL'},
-      ${data.use_destination ? `'${data.use_destination}'` : 'NULL'},
-      ${data.zone_home ? `'${data.zone_home}'` : 'NULL'},
-      ${formatPGArray(data.allowed_lines)},
-      ${data.rh_default ? 'true' : 'false'},
-      ${data.assembled_default ? 'true' : 'false'},
-      ${data.manufacturing_process ? `'${data.manufacturing_process}'` : "'FABRICADO'"}
+      $1, $2, $3, $4, $5, ARRAY(SELECT jsonb_array_elements_text($6::jsonb)), $7, $8, $9, $10::jsonb
     )
     ON CONFLICT (family_code) DO UPDATE SET
       family_name = EXCLUDED.family_name,
@@ -157,15 +154,23 @@ export async function upsertFamilyAction(data: FamilyUpsertInput) {
       rh_default = EXCLUDED.rh_default,
       assembled_default = EXCLUDED.assembled_default,
       manufacturing_process = EXCLUDED.manufacturing_process,
+      ref_attrs_schema = COALESCE(families.ref_attrs_schema, '{}'::jsonb) || EXCLUDED.ref_attrs_schema,
       updated_at = now()
-    RETURNING *
   `;
 
-  const rows = await dbQuery(query);
+  await dbQuery(query, [data.code, data.name || null, data.product_type || null, data.use_destination || null,
+    data.zone_home || null, JSON.stringify(data.allowed_lines ?? []), !!data.rh_default, !!data.assembled_default,
+    data.manufacturing_process || 'FABRICADO', JSON.stringify(intake)]);
+  const [saved] = await dbQuery('SELECT * FROM public.families WHERE family_code = $1', [data.code]);
+  const schema = readIntakeFields(saved?.ref_attrs_schema);
+  if (!saved || Object.entries(intake).some(([key, field]) => schema[key]?.label !== field.label ||
+    schema[key].type !== field.type || schema[key].required !== field.required)) {
+    throw new Error('Guardado pendiente de verificar para esta familia. Revisa los atributos registrados.');
+  }
   await markNamingStaleForFamilies([data.code], null, 'family_upsert');
   await processNamingJobsInline();
   revalidatePath('/configuration/families');
-  return rows ? rows[0] : null;
+  return saved;
 }
 
 export async function updateFamilyAction(code: string, data: Omit<FamilyUpsertInput, 'code'>) {

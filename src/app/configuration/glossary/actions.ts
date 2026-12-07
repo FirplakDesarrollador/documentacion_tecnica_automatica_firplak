@@ -5,6 +5,7 @@ import { markNamingStaleForGlossaryTerms, processNamingJobsInline } from '@/lib/
 import { resetGlossaryCache } from '@/lib/engine/translator'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { assertPermission } from '@/utils/auth/access'
+import { after } from 'next/server'
 
 async function assertAdminAccess() {
     await assertPermission('module:configuration:glossary')
@@ -31,7 +32,7 @@ export async function upsertGlossaryTermAction(data: { id?: string, term_es: str
     if (id) {
         await dbQuery(`
             UPDATE public.glossary 
-            SET term_es = '${termEsEsc}', term_en = '${termEnEsc}', category = ${categoryEsc}, updated_at = now()
+            SET term_es = '${termEsEsc}', term_en = '${termEnEsc}', category = ${categoryEsc}
             WHERE id = '${id}'
         `)
     } else {
@@ -91,29 +92,62 @@ export async function saveGlossaryTermsAction(terms: { term_es: string, term_en:
             return { termEs, termEn: rawEn, category, priority: t.priority }
         }
 
-        const glossaryTermsForStale: { termEs: string; category?: string | null }[] = []
-
-        for (const t of terms) {
-            const n = normalizeGlossaryInput(t)
-            glossaryTermsForStale.push({ termEs: n.termEs, category: n.category })
-            await dbQuery(`
-                INSERT INTO public.glossary (term_es, term_en, category, priority, active)
-                VALUES ('${n.termEs.replace(/'/g, "''")}', '${n.termEn.replace(/'/g, "''")}', '${n.category.replace(/'/g, "''")}', ${n.priority}, true)
-                ON CONFLICT (term_es) DO UPDATE 
-                SET term_en = EXCLUDED.term_en,
-                    category = EXCLUDED.category,
-                    priority = EXCLUDED.priority;
-            `)
+        const normalized = terms.map(normalizeGlossaryInput)
+        if (normalized.some(term => !term.termEs || !term.termEn || !Number.isInteger(term.priority))) {
+            return { success: false, message: 'Completa el término en español, la traducción y la prioridad.' }
+        }
+        const uniqueTerms = [...new Map(normalized.map(term => [term.termEs, term])).values()]
+        const readTerms = async (): Promise<Record<string, unknown>[]> => {
+            const rows = await dbQuery(`
+                SELECT term_es, term_en, category, priority, active
+                FROM public.glossary
+                WHERE term_es IN (SELECT jsonb_array_elements_text($1::jsonb))
+            `, [JSON.stringify(uniqueTerms.map(term => term.termEs))])
+            if (!Array.isArray(rows)) throw new Error('No se pudieron verificar los términos del glosario.')
+            return rows
+        }
+        const matches = (rows: Record<string, unknown>[], term: typeof uniqueTerms[number]) => rows.some(row =>
+            row.term_es === term.termEs && row.term_en === term.termEn && row.category === term.category &&
+            row.priority === term.priority && row.active === true)
+        const existing = await readTerms()
+        const changed = uniqueTerms.filter(term => !matches(existing, term))
+        if (!changed.length) {
+            resetGlossaryCache()
+            return { success: true, message: 'La traducción ya estaba registrada.', terms: existing }
         }
 
+        await dbQuery(`
+            INSERT INTO public.glossary (term_es, term_en, category, priority, active)
+            SELECT "termEs", "termEn", category, priority, true
+            FROM jsonb_to_recordset($1::jsonb) AS input("termEs" text, "termEn" text, category text, priority integer)
+            ON CONFLICT (term_es) DO UPDATE
+            SET term_en = EXCLUDED.term_en, category = EXCLUDED.category,
+                priority = EXCLUDED.priority, active = true
+            WHERE (glossary.term_en, glossary.category, glossary.priority, glossary.active)
+                IS DISTINCT FROM (EXCLUDED.term_en, EXCLUDED.category, EXCLUDED.priority, true)
+        `, [JSON.stringify(changed)])
+
         resetGlossaryCache()
-        await markNamingStaleForGlossaryTerms(glossaryTermsForStale, 'glossary_update')
-        await processNamingJobsInline()
         revalidatePath('/configuration/glossary')
         revalidatePath('/pending')
         revalidatePath('/')
         revalidateTag('validation-sweep', { expire: 0 })
-        return { success: true, message: `Se guardaron ${terms.length} términos correctamente.` }
+
+        after(async () => {
+            try {
+                await markNamingStaleForGlossaryTerms(changed, 'glossary_update')
+                await processNamingJobsInline()
+            } catch (error) {
+                console.error('Falló el recálculo del catálogo después de guardar el glosario:', error)
+            }
+        })
+
+        const saved = await readTerms().catch(() => null)
+        if (!saved || !uniqueTerms.every(term => matches(saved, term))) {
+            return { success: false, message: 'El guardado está pendiente de verificar. Revisa el término en el glosario.' }
+        }
+
+        return { success: true, message: `Se guardaron ${uniqueTerms.length} términos correctamente.`, terms: saved }
     } catch (error) {
         console.error('Error saving glossary terms:', error)
         return { success: false, message: `Error al guardar términos: ${(error as Error).message}` }

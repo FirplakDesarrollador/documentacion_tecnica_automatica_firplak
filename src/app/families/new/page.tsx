@@ -10,6 +10,9 @@ import Link from 'next/link'
 import { upsertFamilyAction } from '@/app/families/actions'
 import { ArrowLeft } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+import { FamilyIntakeEditor } from '@/components/catalog/FamilyIntakeEditor'
+import { EMPTY_PACKAGING_SETTINGS, type ReferenceFieldDraft } from '@/lib/engine/referenceIntake'
 
 export default function NewFamilyPage() {
     const router = useRouter()
@@ -20,7 +23,11 @@ export default function NewFamilyPage() {
         line: '',
         product_type: '',
         use_destination: '',
+        manufacturing_process: 'FABRICADO',
     })
+    const [intakeFields, setIntakeFields] = useState<ReferenceFieldDraft[]>([])
+    const [packagingSettings, setPackagingSettings] = useState(EMPTY_PACKAGING_SETTINGS)
+    const [saving, setSaving] = useState(false)
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
@@ -32,8 +39,15 @@ export default function NewFamilyPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
-        await upsertFamilyAction(formData)
-        router.push('/configuration/families')
+        setSaving(true)
+        try {
+            await upsertFamilyAction({ ...formData, intakeFields, packagingSettings, allowed_lines: formData.line ? [formData.line] : [] })
+            router.push('/configuration/families')
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'No se pudo guardar la familia.')
+        } finally {
+            setSaving(false)
+        }
     }
 
     return (
@@ -144,14 +158,28 @@ export default function NewFamilyPage() {
                             </div>
                         </div>
 
+                        <div className="grid gap-2">
+                            <Label htmlFor="family-process">Proceso de manufactura</Label>
+                            <select id="family-process" className="h-9 rounded-md border px-2 text-sm"
+                                value={formData.manufacturing_process} onChange={event => handleSelectChange('manufacturing_process', event.target.value)}>
+                                <option value="FABRICADO">Fabricado</option>
+                                <option value="MÁRMOL SINTÉTICO">Mármol sintético</option>
+                                <option value="MUEBLES NACIONAL">Muebles nacional</option>
+                                <option value="MUEBLES EXTERIOR">Muebles exterior</option>
+                            </select>
+                        </div>
+
+                        <FamilyIntakeEditor fields={intakeFields} onChange={setIntakeFields}
+                            packaging={packagingSettings} onPackagingChange={setPackagingSettings} />
+
                         <div className="flex gap-3 justify-end mt-4 pt-4 border-t border-slate-100">
                             <Link href="/families">
                                 <Button variant="ghost" type="button" className="text-slate-600 hover:bg-slate-100">
                                     Cancelar
                                 </Button>
                             </Link>
-                            <Button type="submit" className="bg-slate-900 text-white hover:bg-slate-800 px-6">
-                                Guardar Familia
+                            <Button type="submit" disabled={saving} className="bg-slate-900 text-white hover:bg-slate-800 px-6">
+                                {saving ? 'Guardando…' : 'Guardar Familia'}
                             </Button>
                         </div>
                     </form>
