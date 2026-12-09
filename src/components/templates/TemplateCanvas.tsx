@@ -83,6 +83,7 @@ export interface TemplateElement {
     fontWeight?: string // e.g., 'normal', 'medium', 'bold'
     fontStyle?: string // 'normal' | 'italic'
     textAlign?: 'left' | 'center' | 'right'
+    textRotation?: 0 | 90 | 180 | 270
     verticalAlign?: 'top' | 'middle' | 'bottom'
     fontFamily?: string
     textFontFamily?: TemplateFontFamily
@@ -3322,6 +3323,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
                                     {/* Text types */}
                                     {(childEl.type === 'dynamic_text' || childEl.type === 'text') && (
+                                        <div style={{ position: 'absolute', left: '50%', top: '50%', width: childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.height : childEl.width, height: childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.width : childEl.height, transform: `translate(-50%, -50%) rotate(${childEl.textRotation || 0}deg)` }}>
                                         <OverflowText
                                             textAlign={childEl.textAlign}
                                             verticalAlign={childEl.verticalAlign}
@@ -3330,13 +3332,14 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             fontSize={childEl.fontSize}
                                             lineHeight={childEl.lineHeight}
                                             letterSpacing={childEl.letterSpacing}
-                                            width={childEl.width}
-                                            height={childEl.height}
+                                            width={childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.height : childEl.width}
+                                            height={childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.width : childEl.height}
                                             textTransform={childEl.textTransform}
                                             text={childEl.type === 'dynamic_text' ? `{${childEl.dataField}}` : (childEl.content || '')}
                                             isPreviewMode={isPreviewMode}
                                             previewData={previewData}
                                         />
+                                        </div>
                                     )}
                                 </>
                             );
@@ -4082,6 +4085,23 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                             {(activeEl.type === 'text' || activeEl.type === 'dynamic_text') && (
                                 <div className="space-y-4 border-t pt-4 border-slate-200">
                                     <Label className="font-semibold text-xs text-muted-foreground uppercase flex items-center">Texto y Alineación</Label>
+
+                                    <label className="block space-y-1 text-xs">
+                                        <span>Rotación del texto</span>
+                                        <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2"
+                                            value={activeEl.textRotation || 0}
+                                            onChange={e => {
+                                                const rotation = Number(e.target.value) as 0 | 90 | 180 | 270
+                                                const wasVertical = activeEl.textRotation === 90 || activeEl.textRotation === 270
+                                                const isVertical = rotation === 90 || rotation === 270
+                                                updateSelectedElements({ textRotation: rotation, ...(wasVertical !== isVertical ? { width: activeEl.height, height: activeEl.width } : {}) })
+                                            }}>
+                                            <option value={0}>0°</option>
+                                            <option value={90}>90°</option>
+                                            <option value={180}>180°</option>
+                                            <option value={270}>270°</option>
+                                        </select>
+                                    </label>
 
                                     {secondaryFontFamily && (
                                         <label className="block space-y-1 text-xs">

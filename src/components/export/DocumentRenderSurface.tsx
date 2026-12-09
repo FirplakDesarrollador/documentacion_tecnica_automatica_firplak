@@ -24,6 +24,7 @@ interface TemplateElement extends Omit<RectangleAppearance, 'borderStyle'> {
     textTransform?: string
     content?: string
     verticalAlign?: string
+    textRotation?: 0 | 90 | 180 | 270
     textAlign?: React.CSSProperties['textAlign']
     lineHeight?: number
     letterSpacing?: number
@@ -310,7 +311,12 @@ export default function DocumentRenderSurface({
 
         // text and dynamic_text
         if (el.type === 'text' || el.type === 'dynamic_text') {
-            return <AutoScalingText key={getTextFontCssStack(templateFontFamily, el.textFontFamily)} el={el} />
+            const vertical = el.textRotation === 90 || el.textRotation === 270
+            return (
+                <div style={{ position: 'absolute', left: '50%', top: '50%', width: vertical ? el.height : el.width, height: vertical ? el.width : el.height, transform: `translate(-50%, -50%) rotate(${el.textRotation || 0}deg)` }}>
+                    <AutoScalingText key={getTextFontCssStack(templateFontFamily, el.textFontFamily)} el={el} />
+                </div>
+            )
         }
 
         return null
