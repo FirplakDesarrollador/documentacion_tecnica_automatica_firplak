@@ -2,12 +2,13 @@
 
 import React from 'react'
 import Image from 'next/image'
-import { getTemplateFontCssStack } from '@/lib/templates/templateTypography'
+import { getTextFontCssStack } from '@/lib/templates/templateTypography'
 import { resolveCssTextTransform } from '@/lib/templates/textTransforms'
+import { getRectangleStyle, type RectangleAppearance } from '@/lib/templates/rectangleStyle'
 import QrCodeElement from '@/components/export/QrCodeElement'
 const PIXELS_PER_MM = 4
 
-interface TemplateElement {
+interface TemplateElement extends Omit<RectangleAppearance, 'borderStyle'> {
     id?: string
     type?: string
     x?: number
@@ -17,6 +18,7 @@ interface TemplateElement {
     fontSize?: number
     fontWeight?: string
     fontStyle?: string
+    textFontFamily?: string
     color?: string
     backgroundColor?: string
     textTransform?: string
@@ -77,10 +79,15 @@ function AutoScalingText({ el }: { el: TemplateElement }) {
         }
         
         // Pequeño delay para asegurar que el DOM esté listo
-        const timer = setTimeout(() => {
-            requestAnimationFrame(check)
-        }, 50)
-        return () => clearTimeout(timer)
+        let frame: number | undefined
+        let active = true
+        void document.fonts.ready.then(() => {
+            if (active) frame = requestAnimationFrame(check)
+        })
+        return () => {
+            active = false
+            if (frame !== undefined) cancelAnimationFrame(frame)
+        }
     }, [adjustedFontSize, el.content])
 
     const vAlign = el.verticalAlign === 'top' ? 'flex-start' : el.verticalAlign === 'bottom' ? 'flex-end' : 'center'
@@ -198,7 +205,6 @@ export default function DocumentRenderSurface({
     height: number
     templateFontFamily?: string
 }) {
-    const effectiveFontFamily = getTemplateFontCssStack(templateFontFamily)
     const rootElements = elements.filter(el => !el.groupId)
 
     const renderElementInner = (el: TemplateElement) => {
@@ -304,7 +310,7 @@ export default function DocumentRenderSurface({
 
         // text and dynamic_text
         if (el.type === 'text' || el.type === 'dynamic_text') {
-            return <AutoScalingText el={el} />
+            return <AutoScalingText key={getTextFontCssStack(templateFontFamily, el.textFontFamily)} el={el} />
         }
 
         return null
@@ -321,9 +327,10 @@ export default function DocumentRenderSurface({
             fontSize: isText ? undefined : `${el.fontSize || 14}pt`, // AutoScalingText maneja su propia fuente
             fontWeight: el.fontWeight || 'normal',
             fontStyle: el.fontStyle || 'normal',
-            fontFamily: effectiveFontFamily,
+            fontFamily: getTextFontCssStack(templateFontFamily, isText ? el.textFontFamily : undefined),
             color: el.color || '#000000',
             backgroundColor: el.type === 'icon_group' ? 'transparent' : (el.backgroundColor || 'transparent'),
+            ...(el.type === 'rectangle' ? getRectangleStyle({ ...el, borderStyle: el.borderStyle === 'dashed' || el.borderStyle === 'dotted' ? el.borderStyle : 'solid' }) : {}),
             textTransform: resolveCssTextTransform(el.textTransform),
             overflow: 'hidden'
         }
