@@ -17,6 +17,14 @@ export const titilliumWeb = Titillium_Web({
   preload: false,
 });
 
+export const ocrB = localFont({
+  src: './fonts/OCR-B.ttf',
+  variable: '--font-ocr-b',
+  weight: '400',
+  display: 'swap',
+  preload: false,
+});
+
 export const montserrat = Montserrat({
   subsets: ['latin'],
   variable: '--font-montserrat',

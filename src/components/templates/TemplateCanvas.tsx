@@ -44,7 +44,14 @@ import { getRegisteredTemplateFont, getTemplateFontCssStack, getTemplateFontLabe
 import Image from 'next/image'
 import BarcodeElement from '@/components/export/BarcodeElement'
 import QrCodeElement from '@/components/export/QrCodeElement'
-import { resolveBarcodeFormat } from '@/lib/export/barcodeUtils'
+import {
+    EAN13_DIGIT_GAP_OPTIONS_MM,
+    EAN13_DIGIT_SIZE_OPTIONS_PERCENT,
+    resolveBarcodeFormat,
+    resolveEan13DigitGapMm,
+    resolveEan13DigitSizePercent,
+} from '@/lib/export/barcodeUtils'
+import { BARCODE_FONT_OPTIONS, resolveBarcodeFont, type BarcodeFontFamily } from '@/lib/export/barcodeTypography'
 import { extractTemplateVariables } from '@/lib/templates/templateVariables'
 import { getExternalDatasetDefaultExportFilenameFormat } from '@/lib/templates/externalDatasetCompatibility'
 import { applyTemplateTextTransform, resolveCssTextTransform, type TemplateTextTransform } from '@/lib/templates/textTransforms'
@@ -115,6 +122,9 @@ export interface TemplateElement {
     barcodeXDimensionMm?: number
     barcodeBarHeightMm?: number
     barcodeQuietZoneX?: number
+    barcodeFontFamily?: BarcodeFontFamily
+    barcodeDigitGapMm?: number
+    barcodeDigitSizePercent?: number
     barcodeOrientation?: 'horizontal' | 'vertical'
     barcodeValue?: string | null
     barcodeSvg?: string | null
@@ -185,6 +195,10 @@ const TEMPLATE_RESULT_VARIABLE_FIELDS: NamingVariableField[] = [
     { field: 'final_complete_name_en', label: 'Nombre completo final EN', type: 'text', source: 'sku' },
     { field: 'sap_description_recommended_es', label: 'Descripcion SAP recomendada ES', type: 'text', source: 'sku' },
     { field: 'sap_description_recommended_en', label: 'Descripcion SAP recomendada EN', type: 'text', source: 'sku' },
+    { field: 'product_barcode', label: 'EAN propio del producto', type: 'text', source: 'sku' },
+    { field: 'sap_kit_code', label: 'Código del kit relacionado', type: 'text', source: 'sku_attrs' },
+    { field: 'sap_kit_description', label: 'Descripción del kit relacionado', type: 'text', source: 'sku_attrs' },
+    { field: 'sap_kit_barcode', label: 'EAN del kit relacionado', type: 'text', source: 'sku_attrs' },
 ]
 
 const TEMPLATE_COMPATIBILITY_VARIABLE_GROUP: VariableOptionGroup = {
@@ -242,7 +256,7 @@ function getDefaultDataFieldForScope(type: TemplateElementType, scope: CatalogSc
     }
 
     if (type === 'dynamic_image') return scope === 'family' ? undefined : 'icon_rh'
-    if (type === 'barcode') return scope === 'sku' ? 'barcode_text' : undefined
+    if (type === 'barcode') return scope === 'sku' ? 'product_barcode' : undefined
     return undefined
 }
 
@@ -3789,7 +3803,13 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             })
                                         }}
                                     >
-                                        <option value="barcode_text">Campo de Código de Barras EAN</option>
+                                        <option value="barcode_text">{isCoreCatalog ? 'EAN configurado anteriormente' : 'Campo de Código de Barras EAN'}</option>
+                                        {isCoreCatalog && catalogScope === 'sku' && (
+                                            <>
+                                                <option value="product_barcode">EAN propio del producto</option>
+                                                <option value="sap_kit_barcode">EAN del kit relacionado</option>
+                                            </>
+                                        )}
                                         <option value="code">Código SKU</option>
                                         {isExternalDataSource && datasetSchema.length > 0 && (
                                             <optgroup label="Dataset Externo">
@@ -3811,6 +3831,54 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             <option value="code128">Code128</option>
                                         </select>
                                     </div>
+
+                                    <div>
+                                        <label htmlFor="barcode-font" className="text-xs text-slate-700 font-semibold mb-1 block">Tipografía de los números</label>
+                                        <select
+                                            id="barcode-font"
+                                            className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                            value={resolveBarcodeFont(activeEl.barcodeFontFamily).value}
+                                            onChange={(e) => updateSelectedElements({ barcodeFontFamily: resolveBarcodeFont(e.target.value).value })}
+                                        >
+                                            {BARCODE_FONT_OPTIONS.map(font => (
+                                                <option key={font.value} value={font.value}>{font.label}</option>
+                                            ))}
+                                        </select>
+                                        {activeEl.barcodeFontFamily === 'impact' && (
+                                            <p className="mt-1 text-[10px] text-slate-500">En equipos sin Impact se usa Titillium Web.</p>
+                                        )}
+                                    </div>
+
+                                    {resolveBarcodeFormat(activeEl) === 'ean13' && (
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label htmlFor="barcode-digit-size" className="text-xs text-slate-700 font-semibold mb-1 block">Tamaño de los números</label>
+                                                <select
+                                                    id="barcode-digit-size"
+                                                    className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                                    value={resolveEan13DigitSizePercent(activeEl.barcodeDigitSizePercent)}
+                                                    onChange={(e) => updateSelectedElements({ barcodeDigitSizePercent: resolveEan13DigitSizePercent(e.target.value) })}
+                                                >
+                                                    {EAN13_DIGIT_SIZE_OPTIONS_PERCENT.map(size => (
+                                                        <option key={size} value={size}>{size} %</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label htmlFor="barcode-digit-gap" className="text-xs text-slate-700 font-semibold mb-1 block">Separación de los números</label>
+                                                <select
+                                                    id="barcode-digit-gap"
+                                                    className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                                    value={resolveEan13DigitGapMm(activeEl.barcodeDigitGapMm)}
+                                                    onChange={(e) => updateSelectedElements({ barcodeDigitGapMm: resolveEan13DigitGapMm(e.target.value) })}
+                                                >
+                                                    {EAN13_DIGIT_GAP_OPTIONS_MM.map(gap => (
+                                                        <option key={gap} value={gap}>{gap.toLocaleString('es-CO')} mm</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        </div>
+                                    )}
 
                                     <div>
                                         <Label className="text-xs text-slate-700 font-semibold mb-1 block">Orientación</Label>

@@ -6,9 +6,10 @@ import { getTextFontCssStack } from '@/lib/templates/templateTypography'
 import { resolveCssTextTransform } from '@/lib/templates/textTransforms'
 import { getRectangleStyle, type RectangleAppearance } from '@/lib/templates/rectangleStyle'
 import QrCodeElement from '@/components/export/QrCodeElement'
+import BarcodeElement, { type BarcodeLikeElement } from '@/components/export/BarcodeElement'
 const PIXELS_PER_MM = 4
 
-interface TemplateElement extends Omit<RectangleAppearance, 'borderStyle'> {
+interface TemplateElement extends Omit<RectangleAppearance, 'borderStyle'>, BarcodeLikeElement {
     id?: string
     type?: string
     x?: number
@@ -32,9 +33,6 @@ interface TemplateElement extends Omit<RectangleAppearance, 'borderStyle'> {
     groupGapMM?: number
     groupAlign?: string
     groupWrap?: boolean
-    barcodeSvg?: string
-    barcodeError?: string
-    barcodeOrientation?: string
     qrSvg?: string | null
     qrError?: string | null
     qrValue?: string | null
@@ -210,40 +208,7 @@ export default function DocumentRenderSurface({
 
     const renderElementInner = (el: TemplateElement) => {
         if (el.type === 'barcode') {
-            if (!el.barcodeSvg) {
-                return (
-                    <div className="w-full h-full bg-slate-800 pointer-events-none text-white flex items-center justify-center opacity-70 overflow-hidden" style={{ fontSize: '6pt' }}>
-                        ||| BARCODE {el.barcodeError ? `(Error: ${el.barcodeError})` : ''} |||
-                    </div>
-                )
-            }
-            const isVertical = el.barcodeOrientation === 'vertical'
-            if (isVertical && el.height != null && el.width != null) {
-                const h = el.height
-                const w = el.width
-                return (
-                    <div className="w-full h-full pointer-events-none overflow-hidden bg-transparent flex items-center justify-center">
-                        <div
-                            className="flex items-center justify-center bg-transparent shrink-0"
-                            style={{
-                                width: `${h}px`,
-                                height: `${w}px`,
-                                transform: 'rotate(90deg)',
-                                transformOrigin: 'center',
-                            }}
-                            dangerouslySetInnerHTML={{ __html: el.barcodeSvg }}
-                        />
-                    </div>
-                )
-            }
-            return (
-                <div className="w-full h-full pointer-events-none overflow-hidden bg-transparent flex items-center justify-center">
-                    <div
-                        className="w-full h-full flex items-center justify-center bg-transparent"
-                        dangerouslySetInnerHTML={{ __html: el.barcodeSvg }}
-                    />
-                </div>
-            )
+            return <BarcodeElement el={el} />
         }
 
         if (el.type === 'document_qr') {

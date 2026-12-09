@@ -1,6 +1,7 @@
 import { dbQuery } from '@/lib/supabase';
 import { buildEffectiveProductContext, type EffectiveContextOptions } from './effectiveProduct';
 import { normalizeWeightKgTotal } from './labelParts';
+import { resolveKitLabelFields } from '@/lib/templates/kitRelation';
 
 // ============================================================================
 // PHASE 1A: COMPOSITION LAYER
@@ -44,7 +45,7 @@ interface ViewProductRow {
     resolved_weight_kg?: unknown
 }
 
-export interface ComposedProduct {
+export interface ComposedProduct extends ReturnType<typeof resolveKitLabelFields> {
     // === Identity ===
     id: string;
     version_id?: string | null;
@@ -204,6 +205,7 @@ export function mapRowToComposedProduct(row: ViewProductRow, options: EffectiveC
         sap_description_recommended_en: row.sap_description_recommended_en ?? null,
         barcode_text: row.barcode_text,
         barcode_path: row.barcode_path,
+        ...resolveKitLabelFields(effectiveContext.sku_attrs.kit_relation, row.barcode_text),
         status: effectiveContext.sku_status,
         version_status: effectiveContext.version_status,
         ref_status: effectiveContext.ref_status,

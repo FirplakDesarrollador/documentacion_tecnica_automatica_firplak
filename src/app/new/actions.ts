@@ -256,13 +256,28 @@ function buildCreateProductV6Payload(
 }
 
 async function saveProductTransaction(payload: ReturnType<typeof buildCreateProductV6Payload>) {
+    const { data: existingSku, error: lookupError } = await supabaseServer
+        .from('product_skus')
+        .select('sku_attrs')
+        .eq('sku_complete', payload.sku.sku_complete)
+        .maybeSingle<{ sku_attrs: { kit_relation?: unknown } | null }>()
+    if (lookupError) throw new Error(`No se pudieron leer los atributos del SKU: ${lookupError.message}`)
+
+    const kitRelation = existingSku?.sku_attrs?.kit_relation
+    const payloadWithKitRelation = kitRelation === undefined ? payload : {
+        ...payload,
+        sku: {
+            ...payload.sku,
+            sku_attrs: { ...payload.sku.sku_attrs, kit_relation: kitRelation },
+        },
+    }
     const catalog = supabaseServer as unknown as {
         rpc: (name: 'create_product_v6_transaction', args: { payload: typeof payload }) => Promise<{
             data: { sku_id?: string } | null
             error: { message: string } | null
         }>
     }
-    const { data, error } = await catalog.rpc('create_product_v6_transaction', { payload })
+    const { data, error } = await catalog.rpc('create_product_v6_transaction', { payload: payloadWithKitRelation })
     if (error) throw new Error(`Transaction failed: ${error.message}`)
     const id = data?.sku_id
     if (!id) throw new Error('El catálogo no confirmó el identificador del SKU guardado.')

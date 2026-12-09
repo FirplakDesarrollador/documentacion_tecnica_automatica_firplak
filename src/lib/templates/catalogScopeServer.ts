@@ -2,6 +2,7 @@ import { canonicalizeOverrideAttrs } from '@/lib/engine/effectiveProduct'
 import { normalizeWeightKgTotal } from '@/lib/engine/labelParts'
 import { PIXELS_PER_MM } from '@/lib/constants'
 import { normalizeTemplateFontFamily } from '@/lib/templates/templateTypography'
+import { resolveKitLabelFields } from './kitRelation'
 import {
     normalizeCatalogScope,
     type CatalogScope,
@@ -615,6 +616,7 @@ export function buildCatalogTargetContext(scope: CatalogScope, row: HierarchyRow
     }
 
     if (rank >= 3) {
+        const barcodeText = normalizeText(row.barcode_text)
         Object.assign(context, {
             sku_complete: normalizeText(row.sku_complete) || '',
             color_code: normalizeText(row.color_code),
@@ -625,8 +627,9 @@ export function buildCatalogTargetContext(scope: CatalogScope, row: HierarchyRow
             final_complete_name_en: normalizeText(row.final_complete_name_en),
             sap_description_recommended_es: normalizeText(row.sap_description_recommended_es),
             sap_description_recommended_en: normalizeText(row.sap_description_recommended_en),
-            barcode_text: normalizeText(row.barcode_text),
+            barcode_text: barcodeText,
             barcode_path: normalizeText(row.barcode_path),
+            ...resolveKitLabelFields(skuAttrs.kit_relation, barcodeText),
             sku_status: normalizeStatus(row.sku_status),
         })
         context.final_name_es = normalizeText(row.final_complete_name_es)
