@@ -41,6 +41,7 @@ export default async function PrintPage() {
                 templates={templates}
                 rules={rules}
                 canEditAgentUrl={access.isAdmin}
+                canUseWebUsb={access.isAdmin}
             />
         </div>
     )

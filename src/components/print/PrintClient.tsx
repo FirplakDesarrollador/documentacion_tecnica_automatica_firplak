@@ -75,6 +75,7 @@ interface PrintClientProps {
     templates: TemplateOption[]
     rules: Record<string, unknown>[]
     canEditAgentUrl?: boolean
+    canUseWebUsb?: boolean
 }
 
 type PrintStatus = 'pending' | 'printing' | 'done' | 'error'
@@ -355,7 +356,7 @@ async function recordPrintActivity(input: PrintActivityInput) {
     }
 }
 
-export function PrintClient({ templates, rules, canEditAgentUrl = false }: PrintClientProps) {
+export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseWebUsb = false }: PrintClientProps) {
     const [textFilter, setTextFilter] = useState('')
     const [products, setProducts] = useState<GenerateProduct[]>([])
     const [loading, setLoading] = useState(false)
@@ -371,9 +372,11 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false }: Print
             if (saved) {
                 try {
                     const normalized = normalizePrinterConfig(JSON.parse(saved))
-                    return canEditAgentUrl
-                        ? normalized
-                        : { ...normalized, agentUrl: defaultPrinterConfig.agentUrl }
+                    return {
+                        ...normalized,
+                        agentUrl: canEditAgentUrl ? normalized.agentUrl : defaultPrinterConfig.agentUrl,
+                        transport: canUseWebUsb ? normalized.transport : 'local_agent',
+                    }
                 } catch { /* ignore */ }
             }
         }
@@ -479,7 +482,7 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false }: Print
     }, [checkAgent, printerConfig.transport])
 
     useEffect(() => {
-        const supported = isWebUsbSupported()
+        const supported = canUseWebUsb && isWebUsbSupported()
         setWebUsbSupported(supported)
         if (!supported || printerConfig.transport !== 'webusb') return
 
@@ -499,7 +502,7 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false }: Print
         return () => {
             cancelled = true
         }
-    }, [printerConfig.transport])
+    }, [canUseWebUsb, printerConfig.transport])
 
     const connectWebUsbPrinter = useCallback(async () => {
         setWebUsbConnecting(true)
@@ -1159,7 +1162,7 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false }: Print
                                         >
                                             USB directo con agente local
                                         </button>
-                                        <button
+                                        {canUseWebUsb && <button
                                             type="button"
                                             onClick={() => setPrinterConfig(prev => ({ ...prev, transport: 'webusb' }))}
                                             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
@@ -1167,7 +1170,7 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false }: Print
                                             }`}
                                         >
                                             Web USB
-                                        </button>
+                                        </button>}
                                     </div>
                                 </div>
 
