@@ -1,13 +1,14 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createProductAction, getUniquePropertiesAction, parseProductCodeAction, translateAction, checkProductExistsAction } from './actions'
+import { createProductAction, getUniquePropertiesAction, parseProductCodeAction, translateAction, checkProductExistsAction, type lookupProductLabelKitsAction, confirmPendingLabelKitAction } from './actions'
+import type { LabelKitRelation } from '@/lib/templates/kitRelation'
 import { getClientsAction } from '@/app/configuration/clients/actions'
 import { checkVersionExistsAction } from '@/app/rules/versions/actions'
 import { saveGlossaryTermsAction } from '@/app/configuration/glossary/actions'
@@ -212,6 +213,18 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
     })
 
     const [isAnalyzed, setIsAnalyzed] = useState(isEdit)
+    const [kitLookup, setKitLookup] = useState<{
+        sku: string
+        status: 'loading' | 'ready' | 'pending' | 'confirmed'
+        kits: LabelKitRelation[]
+        selectedCode: string
+        existingPending?: boolean
+    } | null>(null)
+    const kitRequest = useRef(0)
+    const [savingKit, setSavingKit] = useState(false)
+    const skuForKit = formData.code.trim().toUpperCase()
+    const currentKitLookup = kitLookup?.sku === skuForKit ? kitLookup : null
+    const selectedKit = currentKitLookup?.kits.find(kit => kit.code === currentKitLookup.selectedCode)
     const [analysisSource, setAnalysisSource] = useState<'parser' | 'sku_match' | 'version_match' | 'reference_match' | 'composed' | null>(null)
     const [isNewFamily, setIsNewFamily] = useState(false)
     const [allowedLines, setAllowedLines] = useState<string[]>([])
@@ -344,7 +357,39 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         return null;
     }
 
+    const loadLabelKits = async (sku: string) => {
+        const request = ++kitRequest.current
+        setKitLookup({ sku, status: 'loading', kits: [], selectedCode: '' })
+        try {
+            const response = await fetch(`/api/new/label-kits?sku=${encodeURIComponent(sku)}`, {
+                signal: AbortSignal.timeout(18_000),
+            })
+            if (!response.ok) throw new Error('No se pudo verificar el kit.')
+            const result: Awaited<ReturnType<typeof lookupProductLabelKitsAction>> = await response.json()
+            if (request !== kitRequest.current) return
+            const kits = result.status === 'ready' ? result.kits : []
+            setKitLookup({ sku, status: result.status, kits, selectedCode: kits.length === 1 ? kits[0].code : '', existingPending: result.existingPending })
+        } catch {
+            if (request === kitRequest.current) setKitLookup({ sku, status: 'pending', kits: [], selectedCode: '' })
+        }
+    }
+
+    const savePendingKit = async () => {
+        if (!currentKitLookup?.existingPending || currentKitLookup.status !== 'ready' || savingKit) return
+        setSavingKit(true)
+        try {
+            const result = await confirmPendingLabelKitAction(skuForKit, selectedKit)
+            setKitLookup({ sku: skuForKit, status: 'confirmed', kits: result.kit ? [result.kit] : [], selectedCode: result.kit?.code ?? '' })
+            toast.success(result.kit ? 'Kit confirmado y verificado.' : 'Verificación completada. El SKU queda sin kit.')
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'No se pudo guardar la verificación del kit.')
+        } finally {
+            setSavingKit(false)
+        }
+    }
+
     const handleAutoProcess = async () => {
+        if (!isEdit && !validateSkuFormat(formData.code)) void loadLabelKits(skuForKit)
         await handleCheckDupe(async () => {
             const formatError = validateSkuFormat(formData.code);
             if (formatError) {
@@ -704,6 +749,10 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
     }, [formData.product_name, rules.length, handleGenerateNames]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (e.target.name === 'code' && e.target.value.trim().toUpperCase() !== skuForKit) {
+            kitRequest.current += 1
+            setKitLookup(null)
+        }
         setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
     }
 
@@ -787,6 +836,11 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
 
             const payload = { 
                 ...formData, 
+                labelKitSelection: selectedKit || currentKitLookup?.status === 'pending' ? {
+                    sku: skuForKit,
+                    kit: selectedKit,
+                    pending: currentKitLookup?.status === 'pending',
+                } : undefined,
                 color_name: getEffectiveColorName(),
                 _newFamily: isNewFamily ? { ...familyData, intakeFields: familyIntakeFields, packagingSettings: familyPackagingSettings } : undefined,
                 reference_intake: { packagingScope, values: referenceValues },
@@ -827,7 +881,9 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                 if (res) {
                     setSavedProduct(res);
                     setShowMultiColorModal(true);
-                    toast.success(res.confirmedReferenceIntake ? "Producto y atributos verificados" : "Producto guardado correctamente");
+                    toast.success(res.confirmedLabelKit === 'pending' ? 'Producto guardado con el kit pendiente de verificar.'
+                        : res.confirmedLabelKit === 'confirmed' ? 'Producto guardado con el kit confirmado.'
+                        : res.confirmedReferenceIntake ? 'Producto y atributos verificados' : 'Producto guardado correctamente');
                 } else {
                     toast.error("Error al guardar: No se pudo crear el registro.");
                 }
@@ -852,6 +908,14 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
         }
         if (!isEdit && analyzedCode !== formData.code) {
             toast.error('Analiza el código actual antes de guardar.')
+            return
+        }
+        if (currentKitLookup?.status === 'loading') {
+            toast.error('Espera a que termine la consulta del kit.')
+            return
+        }
+        if (currentKitLookup?.status === 'ready' && currentKitLookup.kits.length > 0 && !selectedKit) {
+            toast.error('Selecciona el kit que corresponde a la etiqueta.')
             return
         }
         // SAP description es obligatoria SOLO si NO es herencia por sku_base
@@ -1210,6 +1274,45 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                     </Button>
                                 </div>
                             </div>
+                            {currentKitLookup && (
+                                <section className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3" aria-label="Kit para la etiqueta">
+                                    <h3 className="text-sm font-semibold">Kit para la etiqueta</h3>
+                                    {currentKitLookup.status === 'loading' && <p role="status" className="text-sm">Consultando SAP…</p>}
+                                    {currentKitLookup.status === 'pending' && (
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            <p role="status" className="text-sm text-amber-800">Kit pendiente de verificar.</p>
+                                            <Button type="button" size="sm" variant="outline" onClick={() => void loadLabelKits(skuForKit)}>Reintentar consulta</Button>
+                                        </div>
+                                    )}
+                                    {currentKitLookup.status === 'ready' && currentKitLookup.kits.length === 0 && (
+                                        <p role="status" className="text-sm">Sin kit de venta encontrado.</p>
+                                    )}
+                                    {currentKitLookup.kits.length > 1 && (
+                                        <div>
+                                            <Label htmlFor="label-kit">Kit de venta</Label>
+                                            <select id="label-kit" className="mt-1 w-full rounded-md border bg-white p-2 text-sm"
+                                                value={currentKitLookup.selectedCode}
+                                                onChange={(event) => setKitLookup({ ...currentKitLookup, selectedCode: event.target.value })}>
+                                                <option value="">Selecciona el kit</option>
+                                                {currentKitLookup.kits.map(kit => <option key={kit.code} value={kit.code}>{kit.code} · {kit.description}</option>)}
+                                            </select>
+                                        </div>
+                                    )}
+                                    {selectedKit && (
+                                        <div className="text-sm">
+                                            <p className="font-medium">{selectedKit.code} · EAN del kit {selectedKit.barcode}</p>
+                                            <p>{selectedKit.description}</p>
+                                            {!currentKitLookup.existingPending && currentKitLookup.status === 'ready' && <p className="mt-1 text-slate-500">La relación se confirma al guardar el producto.</p>}
+                                        </div>
+                                    )}
+                                    {currentKitLookup.existingPending && currentKitLookup.status === 'ready' && (selectedKit || currentKitLookup.kits.length === 0) && (
+                                        <Button type="button" size="sm" disabled={savingKit} onClick={() => void savePendingKit()}>
+                                            {selectedKit ? 'Confirmar kit' : 'Confirmar sin kit'}
+                                        </Button>
+                                    )}
+                                    {currentKitLookup.status === 'confirmed' && <p role="status" className="text-sm text-emerald-800">Verificación guardada.</p>}
+                                </section>
+                            )}
                             {analysisSource && (
                                 <div className={`px-3 py-2.5 rounded-lg border flex items-start gap-2.5 animate-in fade-in slide-in-from-top-1 duration-300 ${
                                     analysisSource === 'sku_match' ? 'bg-amber-50 border-amber-200 text-amber-800' : 

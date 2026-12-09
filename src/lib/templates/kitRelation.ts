@@ -1,10 +1,11 @@
 import { validateBarcodeValue } from '@/lib/export/barcodeUtils'
+import { extractTemplateVariablesFromElements } from './templateVariables'
 
 function readText(value: unknown) {
     return typeof value === 'string' ? value.trim() : ''
 }
 
-function readKitRelation(value: unknown) {
+export function readKitRelation(value: unknown) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
 
     const relation = value as Record<string, unknown>
@@ -14,6 +15,15 @@ function readKitRelation(value: unknown) {
     if (!code || !description || !barcode.ok) return null
 
     return { code, description, barcode: barcode.normalizedValue }
+}
+
+export type LabelKitRelation = NonNullable<ReturnType<typeof readKitRelation>>
+
+const KIT_LABEL_FIELDS = new Set(['sap_kit_code', 'sap_kit_description', 'sap_kit_barcode'])
+
+export function usesMissingLabelKitData(elements: unknown, context: Record<string, unknown>) {
+    return extractTemplateVariablesFromElements(elements)
+        .some(key => KIT_LABEL_FIELDS.has(key) && !readText(context[key]))
 }
 
 export function resolveKitLabelFields(kitRelation: unknown, storedBarcode: string | null) {

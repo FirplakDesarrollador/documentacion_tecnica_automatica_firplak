@@ -17,6 +17,8 @@ import { assertPermission } from '@/utils/auth/access'
 import { buildLabelBoxesAttr, buildPackageQuantityLabel } from '@/lib/engine/labelParts'
 import { buildIntakePatches, withoutFurnitureFields, type FamilyPackagingSettings, type ReferenceFieldDraft, type ReferenceIntakeContext } from '@/lib/engine/referenceIntake'
 import { loadReferenceIntake } from './referenceIntakeServer'
+import { lookupLabelKits, normalizeLabelKitSku } from '@/lib/sap/labelKits'
+import { readKitRelation, type LabelKitRelation } from '@/lib/templates/kitRelation'
 
 type ProductWriteInput = ProductPayload & {
     code: string
@@ -35,6 +37,7 @@ type ProductWriteInput = ProductPayload & {
     private_label_logo_id?: string | null
     status?: string | null
     barcode_text?: string | null
+    labelKitSelection?: { sku: string; kit?: LabelKitRelation; pending?: boolean }
     reference_intake?: unknown
     _newFamily?: {
         name: string
@@ -55,6 +58,65 @@ type ProductWriteInput = ProductPayload & {
 
 async function assertAdminAccess() {
     await assertPermission('module:dashboard')
+}
+
+type LabelKitAttrs = { kit_relation?: LabelKitRelation; kit_relation_pending?: boolean }
+
+async function readSkuLabelKit(sku: string) {
+    const { data, error } = await supabaseServer.from('product_skus')
+        .select('sku_attrs')
+        .eq('sku_complete', sku)
+        .maybeSingle<{ sku_attrs: { kit_relation?: unknown; kit_relation_pending?: unknown } | null }>()
+    if (error) throw new Error('No se pudieron leer los datos del kit guardados para el SKU.')
+    return data
+}
+
+export async function lookupProductLabelKitsAction(code: string) {
+    await assertAdminAccess()
+    const sku = normalizeLabelKitSku(code)
+    const [result, product] = await Promise.all([lookupLabelKits(sku), readSkuLabelKit(sku)])
+    return { ...result, sku, existing: !!product, existingPending: product?.sku_attrs?.kit_relation_pending === true }
+}
+
+async function resolveLabelKitSelection(code: string, selection: NonNullable<ProductWriteInput['labelKitSelection']>): Promise<LabelKitAttrs> {
+    const sku = normalizeLabelKitSku(code)
+    if (sku !== selection.sku) throw new Error('Vuelve a consultar el kit para el SKU actual.')
+    if (selection.pending && !selection.kit) return { kit_relation_pending: true }
+    const result = await lookupLabelKits(sku)
+    if (result.status === 'pending') return { kit_relation_pending: true }
+    if (!selection.kit && result.kits.length === 0) return { kit_relation_pending: false }
+    const kit = result.kits.find(candidate => candidate.code === selection.kit?.code)
+    if (!kit) throw new Error('Confirma un kit de venta válido para este SKU.')
+    if (kit.description !== selection.kit?.description || kit.barcode !== selection.kit.barcode) {
+        throw new Error('El kit cambió en SAP. Reintenta la consulta y revisa los datos antes de guardar.')
+    }
+    return { kit_relation: kit, kit_relation_pending: false }
+}
+
+async function verifySkuLabelKit(sku: string, expected: LabelKitAttrs) {
+    const product = await readSkuLabelKit(sku)
+    const actual = readKitRelation(product?.sku_attrs?.kit_relation)
+    const kit = expected.kit_relation
+    if (!product || (expected.kit_relation_pending === true) !== (product.sku_attrs?.kit_relation_pending === true)
+        || (kit && (actual?.code !== kit.code || actual.description !== kit.description || actual.barcode !== kit.barcode))) {
+        throw new Error('El SKU se guardó, pero falta verificar el estado del kit. Vuelve a consultar la ficha.')
+    }
+    return product.sku_attrs?.kit_relation_pending === true ? 'pending' : actual ? 'confirmed' : 'none'
+}
+
+export async function confirmPendingLabelKitAction(code: string, kit?: LabelKitRelation) {
+    await assertAdminAccess()
+    const sku = normalizeLabelKitSku(code)
+    const attrs = await resolveLabelKitSelection(sku, { sku, kit })
+    if (attrs.kit_relation_pending) throw new Error('SAP aún no pudo verificar el kit. El SKU sigue pendiente.')
+    const rows = await dbQuery(`
+        UPDATE public.product_skus
+        SET sku_attrs = sku_attrs || $2::jsonb
+        WHERE sku_complete = $1 AND sku_attrs @> '{"kit_relation_pending":true}'::jsonb
+        RETURNING sku_complete
+    `, [sku, JSON.stringify(attrs)])
+    if (!rows.length) throw new Error('El SKU ya no tiene una verificación pendiente. Vuelve a consultarlo.')
+    return { status: await verifySkuLabelKit(sku, attrs), kit: attrs.kit_relation ?? null }
 }
 
 function normalizeCanto(val: unknown) {
@@ -255,20 +317,18 @@ function buildCreateProductV6Payload(
     return payload;
 }
 
-async function saveProductTransaction(payload: ReturnType<typeof buildCreateProductV6Payload>) {
-    const { data: existingSku, error: lookupError } = await supabaseServer
-        .from('product_skus')
-        .select('sku_attrs')
-        .eq('sku_complete', payload.sku.sku_complete)
-        .maybeSingle<{ sku_attrs: { kit_relation?: unknown } | null }>()
-    if (lookupError) throw new Error(`No se pudieron leer los atributos del SKU: ${lookupError.message}`)
-
-    const kitRelation = existingSku?.sku_attrs?.kit_relation
-    const payloadWithKitRelation = kitRelation === undefined ? payload : {
+async function saveProductTransaction(payload: ReturnType<typeof buildCreateProductV6Payload>, labelKitAttrs?: LabelKitAttrs) {
+    const existingSku = await readSkuLabelKit(payload.sku.sku_complete)
+    const existingAttrs = existingSku?.sku_attrs
+    const preservedKitAttrs = {
+        ...(existingAttrs?.kit_relation !== undefined ? { kit_relation: existingAttrs.kit_relation } : {}),
+        ...(existingAttrs?.kit_relation_pending !== undefined ? { kit_relation_pending: existingAttrs.kit_relation_pending } : {}),
+    }
+    const payloadWithKitRelation = {
         ...payload,
         sku: {
             ...payload.sku,
-            sku_attrs: { ...payload.sku.sku_attrs, kit_relation: kitRelation },
+            sku_attrs: { ...payload.sku.sku_attrs, ...preservedKitAttrs, ...labelKitAttrs },
         },
     }
     const catalog = supabaseServer as unknown as {
@@ -315,6 +375,7 @@ export async function createProductAction(data: ProductWriteInput) {
     await assertAdminAccess()
 
     if (!data.code) throw new Error('Code is required')
+    const labelKitAttrs = data.labelKitSelection ? await resolveLabelKitSelection(data.code, data.labelKitSelection) : undefined
 
     const parsed = await parseProductCode(data.code, data.sap_description, data.rh_flag)
     const intakeContext = await loadReferenceIntake(parsed)
@@ -433,7 +494,8 @@ export async function createProductAction(data: ProductWriteInput) {
         })
     }
 
-    const id = await saveProductTransaction(payload)
+    const id = await saveProductTransaction(payload, labelKitAttrs)
+    const confirmedLabelKit = labelKitAttrs ? await verifySkuLabelKit(payload.sku.sku_complete, labelKitAttrs) : undefined
 
     // Propagar Isométrico
     if (data.isometric_path && parsed.familia_code && parsed.ref_code) {
@@ -454,7 +516,7 @@ export async function createProductAction(data: ProductWriteInput) {
     }
 
     const confirmed = await verifyIntakeAfterSave(parsed, intakeContext, intake, data.code)
-    return { ...data, final_name_es, final_name_en, id, confirmedReferenceIntake: confirmed }
+    return { ...data, final_name_es, final_name_en, id, confirmedReferenceIntake: confirmed, confirmedLabelKit }
 }
 
 

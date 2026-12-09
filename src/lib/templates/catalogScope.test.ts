@@ -11,7 +11,7 @@ import {
     buildCatalogTargetQuery,
     getPersistedTemplateRenderSettings,
 } from './catalogScopeServer'
-import { resolveKitLabelFields } from './kitRelation'
+import { resolveKitLabelFields, usesMissingLabelKitData } from './kitRelation'
 
 test('keeps external datasets outside the Core catalog scope', () => {
     assert.equal(getTemplateCatalogScope('custom_datasets', 'reference'), null)
@@ -90,6 +90,15 @@ test('validates product and kit label fields only at SKU scope', () => {
 
     assert.deepEqual(validateTemplateScopeBindings('sku', bindings), [])
     assert.equal(validateTemplateScopeBindings('version', bindings).length, 4)
+})
+
+test('requires a confirmed kit only for labels that use kit data', () => {
+    assert.equal(usesMissingLabelKitData([{ type: 'barcode', dataField: 'barcode_text' }], {}), false)
+    assert.equal(usesMissingLabelKitData([{ type: 'barcode', dataField: 'sap_kit_barcode' }], {}), true)
+    assert.equal(usesMissingLabelKitData([{ type: 'text', content: '<b>{sap_kit_description}</b>' }], {}), true)
+    assert.equal(usesMissingLabelKitData([{ type: 'dynamic_text', dataField: 'sap_kit_description' }], {
+        sap_kit_description: 'KIT VERSA',
+    }), false)
 })
 
 test('separates the kit EAN from the product EAN in the render context', () => {

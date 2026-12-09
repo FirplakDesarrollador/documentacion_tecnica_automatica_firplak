@@ -88,6 +88,7 @@ const INTERNAL_DYNAMIC_KEYS = new Set([
     'naming_stale_at',
     'naming_recomputed_at',
     'kit_relation',
+    'kit_relation_pending',
 ])
 
 export function normalizeNamingVariableKey(key: string) {
