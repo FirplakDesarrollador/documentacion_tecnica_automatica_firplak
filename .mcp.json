@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "sap-readonly": {
+      "command": "node",
+      "args": ["scripts/mcp-with-env.mjs", "node", "scripts/mcp-sap-readonly-server.mjs"]
+    },
+    "supabase": {
+      "command": "node",
+      "args": [
+        "scripts/mcp-with-env.mjs",
+        "npx",
+        "-y",
+        "@supabase/mcp-server-supabase@latest",
+        "--project-ref=nbifmxggfusipomspoly"
+      ]
+    }
+  }
+}
