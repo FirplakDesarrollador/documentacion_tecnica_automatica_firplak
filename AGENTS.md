@@ -1,12 +1,25 @@
 # AGENTS.md
 
-Compact, repo-specific rules for future OpenCode sessions.
+Compact, repo-specific rules shared by every AI tool used here (Codex, OpenCode, Claude Code, Gemini/Antigravity). `CLAUDE.md` and `GEMINI.md` import this file; keep rules here only, not duplicated there.
+
+## Git workflow (user rule)
+- Always work and commit on `Oswaldo_cambios`. Check the active branch before committing.
+- Merge or push to `main` only when the user explicitly asks for it in the current task. Afterwards, always switch back to `Oswaldo_cambios`.
+- Do not push, sync with `main`, or open PRs on your own initiative; `main` must not receive tests or unreviewed work.
+
+## SAP access for agents (user rule)
+- AI agents work with SAP in **read-only** mode. Use read-only tools (`sap-readonly` MCP, `scripts/mcp-sap-readonly-server.mjs`) by default.
+- Do not run SAP writes (create/update items, BOMs, groups) or set `SAP_WRITES_ENABLED`, even in dry-run-then-confirm flows, unless the user explicitly authorizes that specific write in the current task.
+
+## Shared technical memory (KIs)
+- Detailed technical knowledge lives in `.gemini/antigravity/knowledge/` (start at `INDEX.md`). Every tool must read it as shared context. Whether it is versioned in Git is pending a user decision (the GitHub repo is public), so do not commit it on your own. Never write secrets, tokens, or `.env` values into a KI.
 
 ## First reads (in order)
 - `AI_README.md` (current project state and domain context)
 - `TERMINAL_SAFETY.md` (local terminal safety policy)
 - `package.json` (authoritative npm scripts)
 - relevant SOP in `directives/` before building one-off flows
+- for template fonts or typography persistence: `directives/template_fonts.md`
 - for lint, TypeScript, suppression cleanup, or helper scripts: `directives/code_quality_guardrails.md`
 
 ## Stack and structure (verified)

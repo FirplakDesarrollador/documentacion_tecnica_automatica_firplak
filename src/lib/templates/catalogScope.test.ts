@@ -11,6 +11,7 @@ import {
     buildCatalogTargetQuery,
     getPersistedTemplateRenderSettings,
 } from './catalogScopeServer'
+import { resolveKitLabelFields, usesMissingLabelKitData } from './kitRelation'
 
 test('keeps external datasets outside the Core catalog scope', () => {
     assert.equal(getTemplateCatalogScope('custom_datasets', 'reference'), null)
@@ -78,6 +79,49 @@ test('validates derived label fields at the scope of their inputs', () => {
     ])
     assert.deepEqual(validateTemplateScopeBindings('reference', bindings), [])
     assert.deepEqual(validateTemplateScopeBindings('sku', bindings), [])
+})
+
+test('validates product and kit label fields only at SKU scope', () => {
+    const bindings = extractTemplateScopeBindings([
+        { type: 'barcode', dataField: 'product_barcode' },
+        { type: 'barcode', dataField: 'sap_kit_barcode' },
+        { type: 'text', content: '{sap_kit_code} {sap_kit_description}' },
+    ])
+
+    assert.deepEqual(validateTemplateScopeBindings('sku', bindings), [])
+    assert.equal(validateTemplateScopeBindings('version', bindings).length, 4)
+})
+
+test('requires a confirmed kit only for labels that use kit data', () => {
+    assert.equal(usesMissingLabelKitData([{ type: 'barcode', dataField: 'barcode_text' }], {}), false)
+    assert.equal(usesMissingLabelKitData([{ type: 'barcode', dataField: 'sap_kit_barcode' }], {}), true)
+    assert.equal(usesMissingLabelKitData([{ type: 'text', content: '<b>{sap_kit_description}</b>' }], {}), true)
+    assert.equal(usesMissingLabelKitData([{ type: 'dynamic_text', dataField: 'sap_kit_description' }], {
+        sap_kit_description: 'KIT VERSA',
+    }), false)
+})
+
+test('separates the kit EAN from the product EAN in the render context', () => {
+    const kit = { code: 'KIT-01', description: 'KIT VERSA', barcode: '7703670108450' }
+    const row = {
+        version_id: 'version-id',
+        sku_id: 'sku-id',
+        barcode_text: '7703670108450',
+        sku_attrs: { kit_relation: kit },
+    }
+
+    const sku = buildCatalogTargetContext('sku', row)
+    assert.equal(sku?.barcode_text, '7703670108450')
+    assert.equal(sku?.product_barcode, null)
+    assert.equal(sku?.sap_kit_barcode, '7703670108450')
+    assert.equal(sku?.sap_kit_code, 'KIT-01')
+    assert.equal(sku?.sap_kit_description, 'KIT VERSA')
+    assert.equal(buildCatalogTargetContext('version', row)?.sap_kit_barcode, undefined)
+
+    assert.equal(resolveKitLabelFields(kit, '7701234567897').product_barcode, '7701234567897')
+    assert.equal(resolveKitLabelFields(undefined, '7701234567897').product_barcode, '7701234567897')
+    assert.equal(resolveKitLabelFields([kit, kit], null).sap_kit_barcode, null)
+    assert.equal(resolveKitLabelFields({ ...kit, barcode: '7703670108451' }, null).sap_kit_description, null)
 })
 
 test('searches code and name fields for every catalog scope', () => {

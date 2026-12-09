@@ -34,6 +34,16 @@ export const TEMPLATE_FONT_OPTIONS = [
         label: 'Mozaic Geos',
         cssStack: 'var(--font-mozaic-geo), ui-sans-serif, system-ui, sans-serif',
     },
+    {
+        value: 'acumin_variable',
+        label: 'Acumin Variable Concept',
+        cssStack: 'var(--font-acumin-variable), ui-sans-serif, system-ui, sans-serif',
+    },
+    {
+        value: 'titillium_web',
+        label: 'Titillium Web',
+        cssStack: 'var(--font-titillium-web), ui-sans-serif, system-ui, sans-serif',
+    },
 ] as const
 
 export type TemplateFontFamily = (typeof TEMPLATE_FONT_OPTIONS)[number]['value']
@@ -62,6 +72,14 @@ export function normalizeTemplateFontFamily(value?: string | null): TemplateFont
 export function getTemplateFontLabel(value?: string | null): string {
     const normalized = normalizeTemplateFontFamily(value)
     return TEMPLATE_FONT_OPTIONS.find((option) => option.value === normalized)?.label || 'Montserrat'
+}
+
+export function getRegisteredTemplateFont(value: unknown): TemplateFontFamily | undefined {
+    return TEMPLATE_FONT_OPTIONS.find(option => option.value === value)?.value
+}
+
+export function getTextFontCssStack(primary?: string | null, override?: string | null): string {
+    return getTemplateFontCssStack(getRegisteredTemplateFont(override) ?? primary)
 }
 
 export function getTemplateFontCssStack(value?: string | null): string {

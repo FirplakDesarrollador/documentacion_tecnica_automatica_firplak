@@ -40,14 +40,23 @@ import {
     type NamingVariableField,
     type NamingVariableSource,
 } from '@/lib/engine/namingVariableCatalog'
-import { getTemplateFontCssStack, getTemplateFontLabel, normalizeTemplateFontFamily, TEMPLATE_FONT_OPTIONS, type TemplateFontFamily } from '@/lib/templates/templateTypography'
+import { getRegisteredTemplateFont, getTemplateFontCssStack, getTemplateFontLabel, getTextFontCssStack, normalizeTemplateFontFamily, TEMPLATE_FONT_OPTIONS, type TemplateFontFamily } from '@/lib/templates/templateTypography'
 import Image from 'next/image'
 import BarcodeElement from '@/components/export/BarcodeElement'
 import QrCodeElement from '@/components/export/QrCodeElement'
-import { resolveBarcodeFormat } from '@/lib/export/barcodeUtils'
+import {
+    EAN13_DIGIT_GAP_OPTIONS_MM,
+    EAN13_DIGIT_SIZE_OPTIONS_PERCENT,
+    resolveBarcodeFormat,
+    resolveEan13DigitGapMm,
+    resolveEan13DigitSizePercent,
+} from '@/lib/export/barcodeUtils'
+import { BARCODE_FONT_OPTIONS, resolveBarcodeFont, type BarcodeFontFamily } from '@/lib/export/barcodeTypography'
 import { extractTemplateVariables } from '@/lib/templates/templateVariables'
 import { getExternalDatasetDefaultExportFilenameFormat } from '@/lib/templates/externalDatasetCompatibility'
 import { applyTemplateTextTransform, resolveCssTextTransform, type TemplateTextTransform } from '@/lib/templates/textTransforms'
+import { getRectangleStyle } from '@/lib/templates/rectangleStyle'
+import { moveRectangleWithinCanvas, resizeRectangleWithinCanvas } from '@/lib/templates/rectangleBounds'
 import { buildPrintRuntimePreviewValues, PRINT_RUNTIME_VARIABLE_KEYS, PRINT_RUNTIME_VARIABLE_OPTIONS } from '@/lib/templates/printRuntimeVariables'
 import { expandLabelBoxProducts } from '@/lib/engine/labelParts'
 import { collectRelatedDocumentQrSlots, resolveFixedDocumentQrUrl } from '@/lib/templates/documentQrFields'
@@ -64,7 +73,7 @@ import {
     type CatalogScope,
 } from '@/lib/templates/catalogScope'
 
-export type TemplateElementType = 'text' | 'dynamic_text' | 'image' | 'barcode' | 'document_qr' | 'box' | 'dashed_line' | 'dynamic_image' | 'icon_group'
+export type TemplateElementType = 'text' | 'dynamic_text' | 'image' | 'barcode' | 'document_qr' | 'box' | 'rectangle' | 'dashed_line' | 'dynamic_image' | 'icon_group'
 type TemplateBrandScope = 'firplak' | 'private_label'
 type PropertiesPanelTab = 'element' | 'template'
 
@@ -81,8 +90,10 @@ export interface TemplateElement {
     fontWeight?: string // e.g., 'normal', 'medium', 'bold'
     fontStyle?: string // 'normal' | 'italic'
     textAlign?: 'left' | 'center' | 'right'
+    textRotation?: 0 | 90 | 180 | 270
     verticalAlign?: 'top' | 'middle' | 'bottom'
     fontFamily?: string
+    textFontFamily?: TemplateFontFamily
     borderStyle?: 'solid' | 'dashed' | 'dotted' // used for lines/boxes
     borderWidth?: number
     lineOrientation?: 'horizontal' | 'vertical' // dashed_line only
@@ -92,6 +103,9 @@ export interface TemplateElement {
     textTransform?: TemplateTextTransform
     color?: string
     backgroundColor?: string
+    fillEnabled?: boolean
+    outlineEnabled?: boolean
+    outlineColor?: string
     // dynamic_image specific fields
     caption?: string                                      // Free text displayed below the icon (supports \n for line breaks)
     captionFontSize?: number                             // pt, default 6.5
@@ -108,6 +122,9 @@ export interface TemplateElement {
     barcodeXDimensionMm?: number
     barcodeBarHeightMm?: number
     barcodeQuietZoneX?: number
+    barcodeFontFamily?: BarcodeFontFamily
+    barcodeDigitGapMm?: number
+    barcodeDigitSizePercent?: number
     barcodeOrientation?: 'horizontal' | 'vertical'
     barcodeValue?: string | null
     barcodeSvg?: string | null
@@ -178,6 +195,10 @@ const TEMPLATE_RESULT_VARIABLE_FIELDS: NamingVariableField[] = [
     { field: 'final_complete_name_en', label: 'Nombre completo final EN', type: 'text', source: 'sku' },
     { field: 'sap_description_recommended_es', label: 'Descripcion SAP recomendada ES', type: 'text', source: 'sku' },
     { field: 'sap_description_recommended_en', label: 'Descripcion SAP recomendada EN', type: 'text', source: 'sku' },
+    { field: 'product_barcode', label: 'EAN propio del producto', type: 'text', source: 'sku' },
+    { field: 'sap_kit_code', label: 'Código del kit relacionado', type: 'text', source: 'sku_attrs' },
+    { field: 'sap_kit_description', label: 'Descripción del kit relacionado', type: 'text', source: 'sku_attrs' },
+    { field: 'sap_kit_barcode', label: 'EAN del kit relacionado', type: 'text', source: 'sku_attrs' },
 ]
 
 const TEMPLATE_COMPATIBILITY_VARIABLE_GROUP: VariableOptionGroup = {
@@ -235,7 +256,7 @@ function getDefaultDataFieldForScope(type: TemplateElementType, scope: CatalogSc
     }
 
     if (type === 'dynamic_image') return scope === 'family' ? undefined : 'icon_rh'
-    if (type === 'barcode') return scope === 'sku' ? 'barcode_text' : undefined
+    if (type === 'barcode') return scope === 'sku' ? 'product_barcode' : undefined
     return undefined
 }
 
@@ -367,6 +388,7 @@ type TemplateData = {
     name?: string
     data_source?: string
     template_font_family?: string
+    secondary_font_family?: string | null
     export_formats?: string
     export_filename_format?: string
     brand_scope?: string
@@ -1744,6 +1766,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     const [templateFontFamily, setTemplateFontFamily] = useState<TemplateFontFamily>(
         normalizeTemplateFontFamily(template.template_font_family)
     )
+    const [secondaryFontFamily, setSecondaryFontFamily] = useState(getRegisteredTemplateFont(template.secondary_font_family))
     const [datasetSchema, setDatasetSchema] = useState(initialSchema)
     const [availableDatasets, setAvailableDatasets] = useState<{ id: string, name?: string, schema_json?: unknown }[]>([])
     const [linkedDatasets, setLinkedDatasets] = useState<{ id: string, name?: string, schema_json?: unknown, is_primary?: boolean }[]>([])
@@ -2463,7 +2486,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             data_source: dataSource,
             catalog_scope: isCoreCatalog ? catalogScope : null,
             template_font_family: templateFontFamily,
-            elements_json: JSON.stringify(elements),
+            secondary_font_family: secondaryFontFamily ?? null,
+            elements_json: JSON.stringify(elements.map(el => el.textFontFamily ? { ...el, textFontFamily: secondaryFontFamily } : el)),
             export_formats: exportFormats.join(','),
             export_filename_format: exportFilenameFormat,
             print_target: printTarget,
@@ -2581,10 +2605,13 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             verticalAlign: 'middle',
             fontFamily: templateFontFamily,
             borderStyle: type === 'dashed_line' ? 'dashed' : 'solid',
-            borderWidth: type === 'dashed_line' ? 2 : 0,
+            borderWidth: type === 'dashed_line' ? 2 : type === 'rectangle' ? 1 : 0,
             lineOrientation: type === 'dashed_line' ? 'horizontal' : undefined,
             required: false,
-            backgroundColor: type === 'barcode' || type === 'document_qr' ? 'transparent' : undefined,
+            backgroundColor: type === 'rectangle' ? '#000000' : type === 'barcode' || type === 'document_qr' ? 'transparent' : undefined,
+            fillEnabled: type === 'rectangle' ? true : undefined,
+            outlineEnabled: type === 'rectangle' ? false : undefined,
+            outlineColor: type === 'rectangle' ? '#000000' : undefined,
             barcodeFormat: type === 'barcode' ? 'ean13' : undefined,
             barcodeXDimensionMm: type === 'barcode' ? 0.33 : undefined,
             barcodeBarHeightMm: type === 'barcode' ? 20 : undefined,
@@ -2622,7 +2649,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             newEl.publicSlug = publicDocumentQrOptions[0]?.publicSlug || null
         }
 
-        commitHistory([...elements, newEl])
+        commitHistory(type === 'rectangle' ? [newEl, ...elements] : [...elements, newEl])
         setSelectedIds([newEl.id])
     }
 
@@ -2795,6 +2822,9 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                     if (selectedIds.includes(el.id)) {
                         const offset = dragOffsets.find(o => o.id === el.id)
                         if (offset) {
+                            if (el.type === 'rectangle') {
+                                return { ...el, ...moveRectangleWithinCanvas(el, mouseX - offset.offsetX, mouseY - offset.offsetY, CANVAS_WIDTH, CANVAS_HEIGHT) }
+                            }
                             return { ...el, x: Math.round(mouseX - offset.offsetX), y: Math.round(mouseY - offset.offsetY) }
                         }
                     }
@@ -2806,6 +2836,9 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
                 setElements(prev => prev.map(el => {
                     if (el.id === resizingElementId) {
+                        if (el.type === 'rectangle' && resizeHandle) {
+                            return { ...el, ...resizeRectangleWithinCanvas({ x: resizeStartRect.x, y: resizeStartRect.y, width: resizeStartRect.w, height: resizeStartRect.h }, resizeHandle, dx, dy, CANVAS_WIDTH, CANVAS_HEIGHT) }
+                        }
                         let { x, y, w, h } = resizeStartRect
 
                         if (resizeHandle?.includes('e')) w += dx
@@ -2845,7 +2878,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             window.removeEventListener('mousemove', handleMouseMove)
             window.removeEventListener('mouseup', handleMouseUp)
         }
-    }, [canvasZoom, isDragging, isResizing, selectedIds, dragOffsets, resizeStartRect, resizeStartMouse, resizeHandle, resizingElementId, commitHistory, elements])
+    }, [CANVAS_HEIGHT, CANVAS_WIDTH, canvasZoom, isDragging, isResizing, selectedIds, dragOffsets, resizeStartRect, resizeStartMouse, resizeHandle, resizingElementId, commitHistory, elements])
 
     const activeEl = selectedIds.length === 1 ? elements.find(e => e.id === selectedIds[0]) : null
     const effectiveTemplateFontFamily = getTemplateFontCssStack(templateFontFamily)
@@ -2935,6 +2968,9 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                         </Button>
                         <Button variant="outline" size="sm" onClick={() => addElement('dashed_line')}>
                             <Minus className="h-4 w-4 mr-2" /> Línea
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => addElement('rectangle')}>
+                            <Box className="h-4 w-4 mr-2" /> Rectángulo
                         </Button>
                         </div>
 
@@ -3213,12 +3249,13 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                     {/* Dashed/Solid Line type */}
                                     {childEl.type === 'dashed_line' && (
                                         <div
-                                            className="w-full h-full border-gray-800"
+                                            className="w-full h-full"
                                             style={
                                                 (childEl.lineOrientation || 'horizontal') === 'vertical'
                                                     ? {
                                                         borderLeftStyle: childEl.borderStyle || 'solid',
                                                         borderLeftWidth: childEl.borderWidth || 2,
+                                                        borderColor: childEl.color || '#334155',
                                                         height: '100%',
                                                         width: 0,
                                                         margin: '0 auto',
@@ -3226,6 +3263,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                                     : {
                                                         borderBottomStyle: childEl.borderStyle || 'solid',
                                                         borderBottomWidth: childEl.borderWidth || 2,
+                                                        borderColor: childEl.color || '#334155',
                                                         width: '100%',
                                                         height: 0,
                                                         margin: 'auto 0',
@@ -3299,6 +3337,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
                                     {/* Text types */}
                                     {(childEl.type === 'dynamic_text' || childEl.type === 'text') && (
+                                        <div style={{ position: 'absolute', left: '50%', top: '50%', width: childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.height : childEl.width, height: childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.width : childEl.height, transform: `translate(-50%, -50%) rotate(${childEl.textRotation || 0}deg)` }}>
                                         <OverflowText
                                             textAlign={childEl.textAlign}
                                             verticalAlign={childEl.verticalAlign}
@@ -3307,13 +3346,14 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             fontSize={childEl.fontSize}
                                             lineHeight={childEl.lineHeight}
                                             letterSpacing={childEl.letterSpacing}
-                                            width={childEl.width}
-                                            height={childEl.height}
+                                            width={childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.height : childEl.width}
+                                            height={childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.width : childEl.height}
                                             textTransform={childEl.textTransform}
                                             text={childEl.type === 'dynamic_text' ? `{${childEl.dataField}}` : (childEl.content || '')}
                                             isPreviewMode={isPreviewMode}
                                             previewData={previewData}
                                         />
+                                        </div>
                                     )}
                                 </>
                             );
@@ -3331,10 +3371,11 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                         fontSize: `${el.fontSize}pt`,
                                         fontWeight: el.fontWeight || 'normal',
                                         fontStyle: el.fontStyle,
-                                        fontFamily: effectiveTemplateFontFamily,
+                                        fontFamily: getTextFontCssStack(templateFontFamily, el.textFontFamily ? secondaryFontFamily : undefined),
                                         color: el.color,
                                         backgroundColor: el.type === 'icon_group' ? (isPreviewMode ? 'transparent' : 'rgba(238, 242, 255, 0.4)') : el.backgroundColor,
                                         border: el.type === 'icon_group' && !isPreviewMode ? '1px dashed #818cf8' : undefined,
+                                        ...(el.type === 'rectangle' ? getRectangleStyle(el) : {}),
                                         textTransform: resolveCssTextTransform(el.textTransform)
                                     }}
                                 >
@@ -3454,6 +3495,19 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                         Campo Obligatorio (Bloquea Exportación si está vacío)
                                     </Label>
                                     {/* Barcode-specific settings live under the barcode element properties, not here. */}
+                                </div>
+                            )}
+
+                            {(activeEl.type === 'text' || activeEl.type === 'dynamic_text') && (
+                                <div className="grid gap-2">
+                                    <Label htmlFor="text-color" className="text-xs font-semibold text-slate-700">Color del texto</Label>
+                                    <div className="flex items-center gap-3">
+                                        <input id="text-color" type="color"
+                                            value={/^#[0-9a-f]{6}$/i.test(activeEl.color || '') ? activeEl.color : '#000000'}
+                                            onChange={event => updateSelectedElements({ color: event.target.value })}
+                                            className="h-10 w-14 cursor-pointer rounded border border-slate-200 bg-white p-1" />
+                                        <span className="font-mono text-sm text-slate-600">{activeEl.color || '#000000'}</span>
+                                    </div>
                                 </div>
                             )}
 
@@ -3749,7 +3803,13 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             })
                                         }}
                                     >
-                                        <option value="barcode_text">Campo de Código de Barras EAN</option>
+                                        <option value="barcode_text">{isCoreCatalog ? 'EAN configurado anteriormente' : 'Campo de Código de Barras EAN'}</option>
+                                        {isCoreCatalog && catalogScope === 'sku' && (
+                                            <>
+                                                <option value="product_barcode">EAN propio del producto</option>
+                                                <option value="sap_kit_barcode">EAN del kit relacionado</option>
+                                            </>
+                                        )}
                                         <option value="code">Código SKU</option>
                                         {isExternalDataSource && datasetSchema.length > 0 && (
                                             <optgroup label="Dataset Externo">
@@ -3771,6 +3831,54 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             <option value="code128">Code128</option>
                                         </select>
                                     </div>
+
+                                    <div>
+                                        <label htmlFor="barcode-font" className="text-xs text-slate-700 font-semibold mb-1 block">Tipografía de los números</label>
+                                        <select
+                                            id="barcode-font"
+                                            className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                            value={resolveBarcodeFont(activeEl.barcodeFontFamily).value}
+                                            onChange={(e) => updateSelectedElements({ barcodeFontFamily: resolveBarcodeFont(e.target.value).value })}
+                                        >
+                                            {BARCODE_FONT_OPTIONS.map(font => (
+                                                <option key={font.value} value={font.value}>{font.label}</option>
+                                            ))}
+                                        </select>
+                                        {activeEl.barcodeFontFamily === 'impact' && (
+                                            <p className="mt-1 text-[10px] text-slate-500">En equipos sin Impact se usa Titillium Web.</p>
+                                        )}
+                                    </div>
+
+                                    {resolveBarcodeFormat(activeEl) === 'ean13' && (
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label htmlFor="barcode-digit-size" className="text-xs text-slate-700 font-semibold mb-1 block">Tamaño de los números</label>
+                                                <select
+                                                    id="barcode-digit-size"
+                                                    className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                                    value={resolveEan13DigitSizePercent(activeEl.barcodeDigitSizePercent)}
+                                                    onChange={(e) => updateSelectedElements({ barcodeDigitSizePercent: resolveEan13DigitSizePercent(e.target.value) })}
+                                                >
+                                                    {EAN13_DIGIT_SIZE_OPTIONS_PERCENT.map(size => (
+                                                        <option key={size} value={size}>{size} %</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label htmlFor="barcode-digit-gap" className="text-xs text-slate-700 font-semibold mb-1 block">Separación de los números</label>
+                                                <select
+                                                    id="barcode-digit-gap"
+                                                    className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                                    value={resolveEan13DigitGapMm(activeEl.barcodeDigitGapMm)}
+                                                    onChange={(e) => updateSelectedElements({ barcodeDigitGapMm: resolveEan13DigitGapMm(e.target.value) })}
+                                                >
+                                                    {EAN13_DIGIT_GAP_OPTIONS_MM.map(gap => (
+                                                        <option key={gap} value={gap}>{gap.toLocaleString('es-CO')} mm</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        </div>
+                                    )}
 
                                     <div>
                                         <Label className="text-xs text-slate-700 font-semibold mb-1 block">Orientación</Label>
@@ -3912,9 +4020,63 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 </div>
                             )}
 
+                            {activeEl.type === 'rectangle' && (
+                                <div className="space-y-3 border-t pt-4 border-slate-200">
+                                    <Label className="font-semibold text-xs text-muted-foreground uppercase">Relleno y contorno</Label>
+                                    <label className="flex items-center gap-2 text-sm">
+                                        <input type="checkbox" checked={activeEl.fillEnabled !== false}
+                                            onChange={event => updateSelectedElements({ fillEnabled: event.target.checked })} /> Relleno
+                                    </label>
+                                    <div className="flex items-center gap-3">
+                                        <input id="rectangle-color" type="color" value={activeEl.backgroundColor || '#000000'}
+                                            aria-label="Color de relleno" disabled={activeEl.fillEnabled === false}
+                                            onChange={event => updateSelectedElements({ backgroundColor: event.target.value })}
+                                            className="h-10 w-14 cursor-pointer rounded border border-slate-200 bg-white p-1" />
+                                        <span className="text-sm font-mono text-slate-600">{activeEl.backgroundColor || '#000000'}</span>
+                                    </div>
+                                    <label className="flex items-center gap-2 text-sm">
+                                        <input type="checkbox" checked={activeEl.outlineEnabled === true}
+                                            onChange={event => updateSelectedElements({ outlineEnabled: event.target.checked })} /> Contorno
+                                    </label>
+                                    {activeEl.outlineEnabled && (
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <label className="grid gap-1 text-xs">Color del contorno
+                                                <input type="color" value={activeEl.outlineColor || '#000000'}
+                                                    onChange={event => updateSelectedElements({ outlineColor: event.target.value })}
+                                                    className="h-10 w-14 cursor-pointer rounded border border-slate-200 bg-white p-1" />
+                                            </label>
+                                            <label className="grid gap-1 text-xs">Grosor (px)
+                                                <Input type="number" min="0" step="0.5" value={activeEl.borderWidth ?? 1}
+                                                    onChange={event => updateSelectedElements({ borderWidth: Math.max(0, Number(event.target.value) || 0) })} />
+                                            </label>
+                                            <label className="col-span-2 grid gap-1 text-xs">Estilo del contorno
+                                                <select className="h-9 rounded-md border bg-white px-2" value={activeEl.borderStyle || 'solid'}
+                                                    onChange={event => {
+                                                        const style = event.target.value
+                                                        if (style === 'solid' || style === 'dashed' || style === 'dotted') updateSelectedElements({ borderStyle: style })
+                                                    }}>
+                                                    <option value="solid">Continuo</option><option value="dashed">Discontinuo</option><option value="dotted">Punteado</option>
+                                                </select>
+                                            </label>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
                             {activeEl.type === 'dashed_line' && (
                                 <div className="space-y-4 border-t pt-4 border-slate-200">
                                     <Label className="font-semibold text-xs text-muted-foreground uppercase flex items-center">Estilo de Línea</Label>
+
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="line-color" className="text-xs">Color de la línea</Label>
+                                        <div className="flex items-center gap-3">
+                                            <input id="line-color" type="color"
+                                                value={/^#[0-9a-f]{6}$/i.test(activeEl.color || '') ? activeEl.color : '#334155'}
+                                                onChange={event => updateSelectedElements({ color: event.target.value })}
+                                                className="h-10 w-14 cursor-pointer rounded border border-slate-200 bg-white p-1" />
+                                            <span className="font-mono text-sm text-slate-600">{activeEl.color || '#334155'}</span>
+                                        </div>
+                                    </div>
 
                                     <div className="grid grid-cols-2 gap-3">
                                         <div>
@@ -3991,6 +4153,35 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                             {(activeEl.type === 'text' || activeEl.type === 'dynamic_text') && (
                                 <div className="space-y-4 border-t pt-4 border-slate-200">
                                     <Label className="font-semibold text-xs text-muted-foreground uppercase flex items-center">Texto y Alineación</Label>
+
+                                    <label className="block space-y-1 text-xs">
+                                        <span>Rotación del texto</span>
+                                        <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2"
+                                            value={activeEl.textRotation || 0}
+                                            onChange={e => {
+                                                const rotation = Number(e.target.value) as 0 | 90 | 180 | 270
+                                                const wasVertical = activeEl.textRotation === 90 || activeEl.textRotation === 270
+                                                const isVertical = rotation === 90 || rotation === 270
+                                                updateSelectedElements({ textRotation: rotation, ...(wasVertical !== isVertical ? { width: activeEl.height, height: activeEl.width } : {}) })
+                                            }}>
+                                            <option value={0}>0°</option>
+                                            <option value={90}>90°</option>
+                                            <option value={180}>180°</option>
+                                            <option value={270}>270°</option>
+                                        </select>
+                                    </label>
+
+                                    {secondaryFontFamily && (
+                                        <label className="block space-y-1 text-xs">
+                                            <span>Fuente del cuadro</span>
+                                            <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2"
+                                                value={activeEl.textFontFamily ? secondaryFontFamily : ''}
+                                                onChange={e => updateSelectedElements({ textFontFamily: getRegisteredTemplateFont(e.target.value) })}>
+                                                <option value="">{templateFontLabel} (principal)</option>
+                                                <option value={secondaryFontFamily}>{getTemplateFontLabel(secondaryFontFamily)}</option>
+                                            </select>
+                                        </label>
+                                    )}
 
 
                                     <div className="grid grid-cols-1 gap-3 min-[1600px]:grid-cols-2">
@@ -4510,7 +4701,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 <Label className="text-xs font-bold text-slate-700">Tipografía</Label>
                                 <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                                     <div>
-                                        <Label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase">Fuente Global de la Plantilla</Label>
+                                        <Label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase">Fuente principal</Label>
                                         <select
                                             className="flex h-9 w-full rounded-md border border-slate-200 bg-white px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus:border-indigo-200"
                                             value={templateFontFamily}
@@ -4519,13 +4710,28 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                                 setIsModified(true)
                                             }}
                                         >
-                                            {TEMPLATE_FONT_OPTIONS.map((option) => (
+                                            {TEMPLATE_FONT_OPTIONS.filter(option => option.value !== secondaryFontFamily).map((option) => (
                                                 <option key={option.value} value={option.value}>
                                                     {option.label}
                                                 </option>
                                             ))}
                                         </select>
                                     </div>
+
+                                    <label className="block space-y-1 text-xs font-semibold text-slate-500">
+                                        <span>Fuente secundaria</span>
+                                        <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm"
+                                            value={secondaryFontFamily ?? ''}
+                                            onChange={e => {
+                                                setSecondaryFontFamily(getRegisteredTemplateFont(e.target.value))
+                                                setIsModified(true)
+                                            }}>
+                                            <option value="">Sin fuente secundaria</option>
+                                            {TEMPLATE_FONT_OPTIONS.filter(option => option.value !== templateFontFamily).map(option => (
+                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                            ))}
+                                        </select>
+                                    </label>
 
                                     <div className="rounded-lg border border-dashed border-indigo-200 bg-indigo-50/50 p-3">
                                         <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-500 mb-1">
@@ -4540,7 +4746,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                     </div>
 
                                     <p className="text-[10px] text-slate-400 leading-tight">
-                                        Esta fuente se aplicará a todos los textos visibles de la plantilla, incluyendo variables y captions de iconos.
+                                        Los cuadros usan la fuente principal por defecto. Selecciona un cuadro para asignarle la secundaria.
                                     </p>
                                 </div>
                             </div>

@@ -53,6 +53,9 @@ interface HydratableTemplateElement extends Record<string, unknown> {
     barcodeXDimensionMm?: number | string
     barcodeBarHeightMm?: number | string
     barcodeQuietZoneX?: number | string
+    barcodeFontFamily?: string | null
+    barcodeDigitGapMm?: number | string | null
+    barcodeDigitSizePercent?: number | string | null
     resolvedSrc?: string | null
     barcodeFormatResolved?: string
     barcodeValue?: string
@@ -243,12 +246,15 @@ export async function hydrateTemplateElements(
                 xDimensionMm: Number(cloned.barcodeXDimensionMm) || undefined,
                 barHeightMm: Number(cloned.barcodeBarHeightMm) || undefined,
                 quietZoneX: Number(cloned.barcodeQuietZoneX) || undefined,
+                fontFamily: cloned.barcodeFontFamily,
+                digitGapMm: cloned.barcodeDigitGapMm,
+                digitSizePercent: cloned.barcodeDigitSizePercent,
             })
 
             cloned.barcodeFormatResolved = format
             cloned.barcodeValue = barcode.normalizedValue
             cloned.barcodeSvg = barcode.svgMarkup
-            cloned.barcodeError = barcode.errorMessage
+            cloned.barcodeError = barcode.errorCode === 'dom_unavailable' ? null : barcode.errorMessage
         }
 
         if (cloned.type === 'document_qr') {

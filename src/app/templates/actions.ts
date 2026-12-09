@@ -3,7 +3,7 @@
 import { dbQuery } from "@/lib/supabase"
 import { randomUUID } from "node:crypto"
 import { revalidatePath } from "next/cache"
-import { normalizeTemplateFontFamily } from "@/lib/templates/templateTypography"
+import { getRegisteredTemplateFont, normalizeTemplateFontFamily } from "@/lib/templates/templateTypography"
 import { getExternalDatasetDefaultExportFilenameFormat } from '@/lib/templates/externalDatasetCompatibility'
 import { DEFAULT_MEDIA_GAP_MM, normalizePrintTarget, type PrintTarget } from "@/lib/printLayout"
 import { assertPermission } from '@/utils/auth/access'
@@ -373,6 +373,7 @@ export async function duplicateTemplate(id: string, newName: string, dataSource:
                 catalog_scope,
                 template_font_family,
                 export_formats,
+                secondary_font_family,
                 export_filename_format,
                 print_target,
                 media_width_mm,
@@ -395,6 +396,7 @@ export async function duplicateTemplate(id: string, newName: string, dataSource:
                 ${catalogScope ? `'${catalogScope}'` : 'NULL'},
                 '${originalTemplateFontFamily}',
                 ${original.export_formats ? `'${String(original.export_formats).replace(/'/g, "''")}'` : 'NULL'},
+                ${getRegisteredTemplateFont(original.secondary_font_family) ? `'${getRegisteredTemplateFont(original.secondary_font_family)}'` : 'NULL'},
                 ${original.export_filename_format ? `'${String(original.export_filename_format).replace(/'/g, "''")}'` : 'NULL'},
                 '${normalizePrintTarget(original.print_target)}',
                 ${sqlNullableNumber(original.media_width_mm)},
@@ -423,6 +425,7 @@ export async function updateTemplate(id: string, data: {
     data_source?: string
     catalog_scope?: CatalogScope | null
     template_font_family?: string
+    secondary_font_family?: string | null
     brand_scope?: 'firplak' | 'private_label'
     private_label_client_name?: string | null
     print_target?: PrintTarget
@@ -480,6 +483,10 @@ export async function updateTemplate(id: string, data: {
             data.template_font_family !== undefined
                 ? `, template_font_family='${normalizeTemplateFontFamily(data.template_font_family)}' `
                 : ''
+        const secondaryFont = getRegisteredTemplateFont(data.secondary_font_family)
+        const secondaryFontClause = data.secondary_font_family !== undefined
+            ? `, secondary_font_family=${secondaryFont ? `'${secondaryFont}'` : 'NULL'}`
+            : ''
         const widthClause = data.width_mm ? `, width_mm=${data.width_mm} ` : ''
         const heightClause = data.height_mm ? `, height_mm=${data.height_mm} ` : ''
         const brandScopeClause = data.brand_scope ? `, brand_scope='${data.brand_scope}' ` : ''
@@ -543,6 +550,7 @@ export async function updateTemplate(id: string, data: {
                 ${sourceClause}
                 ${catalogScopeClause}
                 ${templateFontClause}
+                ${secondaryFontClause}
                 ${printTargetClause}
                 ${mediaWidthClause}
                 ${mediaLengthClause}

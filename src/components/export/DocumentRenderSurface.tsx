@@ -2,12 +2,14 @@
 
 import React from 'react'
 import Image from 'next/image'
-import { getTemplateFontCssStack } from '@/lib/templates/templateTypography'
+import { getTextFontCssStack } from '@/lib/templates/templateTypography'
 import { resolveCssTextTransform } from '@/lib/templates/textTransforms'
+import { getRectangleStyle, type RectangleAppearance } from '@/lib/templates/rectangleStyle'
 import QrCodeElement from '@/components/export/QrCodeElement'
+import BarcodeElement, { type BarcodeLikeElement } from '@/components/export/BarcodeElement'
 const PIXELS_PER_MM = 4
 
-interface TemplateElement {
+interface TemplateElement extends Omit<RectangleAppearance, 'borderStyle'>, BarcodeLikeElement {
     id?: string
     type?: string
     x?: number
@@ -17,11 +19,13 @@ interface TemplateElement {
     fontSize?: number
     fontWeight?: string
     fontStyle?: string
+    textFontFamily?: string
     color?: string
     backgroundColor?: string
     textTransform?: string
     content?: string
     verticalAlign?: string
+    textRotation?: 0 | 90 | 180 | 270
     textAlign?: React.CSSProperties['textAlign']
     lineHeight?: number
     letterSpacing?: number
@@ -29,9 +33,6 @@ interface TemplateElement {
     groupGapMM?: number
     groupAlign?: string
     groupWrap?: boolean
-    barcodeSvg?: string
-    barcodeError?: string
-    barcodeOrientation?: string
     qrSvg?: string | null
     qrError?: string | null
     qrValue?: string | null
@@ -77,10 +78,15 @@ function AutoScalingText({ el }: { el: TemplateElement }) {
         }
         
         // Pequeño delay para asegurar que el DOM esté listo
-        const timer = setTimeout(() => {
-            requestAnimationFrame(check)
-        }, 50)
-        return () => clearTimeout(timer)
+        let frame: number | undefined
+        let active = true
+        void document.fonts.ready.then(() => {
+            if (active) frame = requestAnimationFrame(check)
+        })
+        return () => {
+            active = false
+            if (frame !== undefined) cancelAnimationFrame(frame)
+        }
     }, [adjustedFontSize, el.content])
 
     const vAlign = el.verticalAlign === 'top' ? 'flex-start' : el.verticalAlign === 'bottom' ? 'flex-end' : 'center'
@@ -198,45 +204,11 @@ export default function DocumentRenderSurface({
     height: number
     templateFontFamily?: string
 }) {
-    const effectiveFontFamily = getTemplateFontCssStack(templateFontFamily)
     const rootElements = elements.filter(el => !el.groupId)
 
     const renderElementInner = (el: TemplateElement) => {
         if (el.type === 'barcode') {
-            if (!el.barcodeSvg) {
-                return (
-                    <div className="w-full h-full bg-slate-800 pointer-events-none text-white flex items-center justify-center opacity-70 overflow-hidden" style={{ fontSize: '6pt' }}>
-                        ||| BARCODE {el.barcodeError ? `(Error: ${el.barcodeError})` : ''} |||
-                    </div>
-                )
-            }
-            const isVertical = el.barcodeOrientation === 'vertical'
-            if (isVertical && el.height != null && el.width != null) {
-                const h = el.height
-                const w = el.width
-                return (
-                    <div className="w-full h-full pointer-events-none overflow-hidden bg-transparent flex items-center justify-center">
-                        <div
-                            className="flex items-center justify-center bg-transparent shrink-0"
-                            style={{
-                                width: `${h}px`,
-                                height: `${w}px`,
-                                transform: 'rotate(90deg)',
-                                transformOrigin: 'center',
-                            }}
-                            dangerouslySetInnerHTML={{ __html: el.barcodeSvg }}
-                        />
-                    </div>
-                )
-            }
-            return (
-                <div className="w-full h-full pointer-events-none overflow-hidden bg-transparent flex items-center justify-center">
-                    <div
-                        className="w-full h-full flex items-center justify-center bg-transparent"
-                        dangerouslySetInnerHTML={{ __html: el.barcodeSvg }}
-                    />
-                </div>
-            )
+            return <BarcodeElement el={el} />
         }
 
         if (el.type === 'document_qr') {
@@ -304,7 +276,12 @@ export default function DocumentRenderSurface({
 
         // text and dynamic_text
         if (el.type === 'text' || el.type === 'dynamic_text') {
-            return <AutoScalingText el={el} />
+            const vertical = el.textRotation === 90 || el.textRotation === 270
+            return (
+                <div style={{ position: 'absolute', left: '50%', top: '50%', width: vertical ? el.height : el.width, height: vertical ? el.width : el.height, transform: `translate(-50%, -50%) rotate(${el.textRotation || 0}deg)` }}>
+                    <AutoScalingText key={getTextFontCssStack(templateFontFamily, el.textFontFamily)} el={el} />
+                </div>
+            )
         }
 
         return null
@@ -321,9 +298,10 @@ export default function DocumentRenderSurface({
             fontSize: isText ? undefined : `${el.fontSize || 14}pt`, // AutoScalingText maneja su propia fuente
             fontWeight: el.fontWeight || 'normal',
             fontStyle: el.fontStyle || 'normal',
-            fontFamily: effectiveFontFamily,
+            fontFamily: getTextFontCssStack(templateFontFamily, isText ? el.textFontFamily : undefined),
             color: el.color || '#000000',
             backgroundColor: el.type === 'icon_group' ? 'transparent' : (el.backgroundColor || 'transparent'),
+            ...(el.type === 'rectangle' ? getRectangleStyle({ ...el, borderStyle: el.borderStyle === 'dashed' || el.borderStyle === 'dotted' ? el.borderStyle : 'solid' }) : {}),
             textTransform: resolveCssTextTransform(el.textTransform),
             overflow: 'hidden'
         }

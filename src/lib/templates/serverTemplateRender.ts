@@ -1,6 +1,7 @@
 import { hydrateTemplateElements } from '@/lib/export/exportUtils'
 import { resolvePublicDocumentForProduct } from '@/lib/productDocuments'
 import { supabaseServer } from '@/lib/supabase'
+import { usesMissingLabelKitData } from './kitRelation'
 import {
     attachDocumentQrUrls,
     collectRelatedDocumentQrSlots,
@@ -174,6 +175,9 @@ export async function hydrateCoreTemplateForServerRender(input: ServerTemplateRe
     const templateElements = parsePersistedTemplateElements(input.elementsJson)
     if (templateElements.length === 0) {
         throw new Error('La plantilla no contiene elementos válidos para renderizar')
+    }
+    if (usesMissingLabelKitData(templateElements, input.context)) {
+        throw new Error('Esta etiqueta requiere un kit confirmado. Verifica el kit del SKU antes de continuar.')
     }
 
     const runtimeContext = getRuntimeContext(
