@@ -62,6 +62,7 @@ type HierarchyRow = Record<string, unknown> & {
     product_type?: string | null
     zone_home?: string | null
     use_destination?: string | null
+    manufacturing_process?: string | null
     assembled_default?: boolean | null
     allowed_lines?: string[] | null
     rh_default?: boolean | null
@@ -294,6 +295,7 @@ function selectColumns() {
         f.product_type,
         f.zone_home,
         f.use_destination,
+        f.manufacturing_process,
         f.assembled_default,
         f.allowed_lines,
         f.rh_default,
@@ -371,6 +373,7 @@ export function buildCatalogTargetQuery(input: CatalogTargetQuery) {
                 f.product_type,
                 f.zone_home,
                 f.use_destination,
+                f.manufacturing_process,
                 f.assembled_default,
                 f.allowed_lines,
                 f.rh_default,
@@ -566,6 +569,7 @@ export function buildCatalogTargetContext(scope: CatalogScope, row: HierarchyRow
         zone_home: normalizeText(row.zone_home),
         rh_default: row.rh_default === true,
         use_destination: resolveValue(refAttrs, 'use_destination', normalizeText(row.use_destination)),
+        manufacturing_process: normalizeText(row.manufacturing_process),
         assembled_flag: Boolean(resolveValue(effectiveAttrs, 'assembled_flag', row.assembled_default === true)),
         allowed_lines: Array.isArray(row.allowed_lines) ? row.allowed_lines : [],
         final_name_es: targetName,
@@ -665,6 +669,7 @@ function getResolveTargetQuery(target: CatalogTarget) {
                 f.product_type,
                 f.zone_home,
                 f.use_destination,
+                f.manufacturing_process,
                 f.assembled_default,
                 f.allowed_lines,
                 f.rh_default
