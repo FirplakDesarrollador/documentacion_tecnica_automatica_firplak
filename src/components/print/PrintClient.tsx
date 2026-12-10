@@ -16,6 +16,7 @@ import {
     FileText,
     Download,
     Plus,
+    LayoutTemplate,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -30,9 +31,9 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog'
 
-import { TemplatePicker, type TemplateOption } from '@/components/generate/TemplatePicker'
-import { GenerateProductTable, type GenerateProduct } from '@/components/generate/GenerateProductTable'
+import type { GenerateProduct } from '@/components/generate/GenerateProductTable'
 import { getTemplateRequiredFields, getTemplateValidationIssues } from '@/components/generate/ValidationWarnings'
+import { PrintRecordTable, type PrintRecordRowState } from '@/components/print/PrintRecordTable'
 import { hydrateTemplateElements } from '@/lib/export/exportUtils'
 import { evaluateProductRules } from '@/lib/engine/ruleEvaluator'
 import type { ProductPayload } from '@/lib/engine/translator'
@@ -42,7 +43,7 @@ import {
     normalizePrintTarget,
     resolveThermalPrintLayout,
 } from '@/lib/printLayout'
-import { getFilteredProducts, resolvePrintAssetsAction, resolveZoneHomeEnForPrintAction } from '@/app/print/actions'
+import { searchPrintRecordsAction, resolvePrintAssetsAction, resolveZoneHomeEnForPrintAction } from '@/app/print/actions'
 import { resolvePublicDocumentUrlsForProductAction } from '@/app/templates/actions'
 import { defaultPrintSettings, normalizePrintColorMode, PRINT_SETTINGS_KEY } from '@/lib/printSettings'
 import { convertImageBlobToTspl } from '@/lib/print/browserTspl'
@@ -64,19 +65,32 @@ import {
 } from '@/lib/templates/printRuntimeVariables'
 import { appendLabelBoxSuffix, expandLabelBoxProducts } from '@/lib/engine/labelParts'
 import { attachDocumentQrUrls, collectRelatedDocumentQrSlots } from '@/lib/templates/documentQrFields'
+import { getTemplateCatalogScope, type CatalogTarget } from '@/lib/templates/catalogScope'
 import {
-    getTemplateCatalogScope,
-    isCatalogScope,
-    type CatalogScope,
-    type CatalogTarget,
-} from '@/lib/templates/catalogScope'
+    getCatalogTargetIdForScope,
+    getPrintDocumentTypeLabel,
+    intersectPrintCandidates,
+    PRINT_DOCUMENT_TYPE_OPTIONS,
+    resolveEffectivePrintTemplateId,
+    type PrintDocumentType,
+    type PrintTemplateOption,
+} from '@/lib/templates/printDocumentSelection'
 
 interface PrintClientProps {
-    templates: TemplateOption[]
+    templates: PrintTemplateOption[]
     rules: Record<string, unknown>[]
     canEditAgentUrl?: boolean
     canUseWebUsb?: boolean
+    canSeeDraftTemplates?: boolean
 }
+
+type PrintSearchMeta = {
+    coreTotal: number
+    coreLimit: number
+    datasetLimitReached: boolean
+}
+
+const MIN_PRINT_SEARCH_LENGTH = 2
 
 type PrintStatus = 'pending' | 'printing' | 'done' | 'error'
 
@@ -144,10 +158,6 @@ interface AgentHealth {
 type PrintRuntimeOverrides = {
     ofNumber?: string | null
     copies?: number
-}
-
-type ScopedTemplateOption = TemplateOption & {
-    catalog_scope?: CatalogScope | null
 }
 
 const defaultPrinterConfig: PrinterConfig = {
@@ -237,18 +247,24 @@ function isExternalTemplateDataSource(value: string | null | undefined): boolean
 }
 
 function getCatalogTargetForPrint(
-    template: ScopedTemplateOption | null,
+    template: PrintTemplateOption | null,
     product: GenerateProduct,
 ): CatalogTarget | null {
     const scope = getTemplateCatalogScope(template?.data_source, template?.catalog_scope)
     if (!scope) return null
-    if (isCatalogScope(product.catalog_scope) && product.catalog_scope !== scope) return null
 
-    const targetId = typeof product.catalog_target_id === 'string' && product.catalog_target_id.trim()
-        ? product.catalog_target_id.trim()
-        : product.id.trim()
-
+    const targetId = getCatalogTargetIdForScope(scope, product)
     return targetId ? { scope, id: targetId } : null
+}
+
+function getRecordTemplateCandidates(record: GenerateProduct): string[] {
+    return Array.isArray(record.print_candidates)
+        ? record.print_candidates.filter((id): id is string => typeof id === 'string')
+        : []
+}
+
+function getDefaultDocumentType(templates: PrintTemplateOption[]): PrintDocumentType {
+    return PRINT_DOCUMENT_TYPE_OPTIONS.find(option => templates.some(t => t.document_type === option.value))?.value ?? 'label'
 }
 
 function normalizePrinterConfig(value: unknown): PrinterConfig {
@@ -356,12 +372,20 @@ async function recordPrintActivity(input: PrintActivityInput) {
     }
 }
 
-export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseWebUsb = false }: PrintClientProps) {
+export function PrintClient({
+    templates,
+    rules,
+    canEditAgentUrl = false,
+    canUseWebUsb = false,
+    canSeeDraftTemplates = false,
+}: PrintClientProps) {
     const [textFilter, setTextFilter] = useState('')
     const [products, setProducts] = useState<GenerateProduct[]>([])
+    const [searchMeta, setSearchMeta] = useState<PrintSearchMeta | null>(null)
     const [loading, setLoading] = useState(false)
     const [selectedIds, setSelectedIds] = useState<string[]>([])
-    const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(templates[0]?.id ?? null)
+    const [documentType, setDocumentType] = useState<PrintDocumentType>(() => getDefaultDocumentType(templates))
+    const [templateOverrideId, setTemplateOverrideId] = useState<string | null>(null)
     const [printFormat, setPrintFormat] = useState<PrintFormat>('pdf')
     const [copies, setCopies] = useState(1)
     const [showPrinterConfig, setShowPrinterConfig] = useState(false)
@@ -522,10 +546,31 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
         }
     }, [])
 
-    const selectedTemplate = useMemo(
-        () => templates.find(t => t.id === selectedTemplateId) ?? null,
-        [templates, selectedTemplateId]
+    const availableDocumentTypes = useMemo(
+        () => PRINT_DOCUMENT_TYPE_OPTIONS.filter(option => templates.some(t => t.document_type === option.value)),
+        [templates]
     )
+    const documentTypeLabel = getPrintDocumentTypeLabel(documentType).toLowerCase()
+    const templatesById = useMemo(
+        () => new Map(templates.map(template => [template.id, template])),
+        [templates]
+    )
+    const requiredFieldsByTemplate = useMemo(
+        () => new Map(templates.map(template => [template.id, getTemplateRequiredFields(template.elements_json)])),
+        [templates]
+    )
+
+    // La plantilla no se elige antes de buscar: sale de los registros seleccionados.
+    const selectedRecords = useMemo(
+        () => products.filter(p => selectedIds.includes(p.id)),
+        [products, selectedIds]
+    )
+    const compatibleTemplateIds = useMemo(
+        () => intersectPrintCandidates(selectedRecords.map(getRecordTemplateCandidates)),
+        [selectedRecords]
+    )
+    const selectedTemplateId = resolveEffectivePrintTemplateId(compatibleTemplateIds, templateOverrideId)
+    const selectedTemplate = selectedTemplateId ? templatesById.get(selectedTemplateId) ?? null : null
     const selectedTemplateUsesExternalRows = isExternalTemplateDataSource(selectedTemplate?.data_source)
     const recordLabel = selectedTemplateUsesExternalRows ? 'registro' : 'producto'
     const recordLabelPlural = selectedTemplateUsesExternalRows ? 'registros' : 'productos'
@@ -558,15 +603,57 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
         [selectedTemplate]
     )
 
-    const validProducts = useMemo(() => {
-        if (!selectedTemplate || requiredFields.length === 0) return products
-        return products.filter(p => getTemplateValidationIssues(p, requiredFields).length === 0)
-    }, [products, selectedTemplate, requiredFields])
+    const recordRowStates = useMemo(() => {
+        const states = new Map<string, PrintRecordRowState>()
 
-    const selectedProducts = useMemo(
-        () => validProducts.filter(p => selectedIds.includes(p.id)),
-        [validProducts, selectedIds]
-    )
+        for (const record of products) {
+            const candidates = getRecordTemplateCandidates(record)
+            const fitsCurrentTemplate = Boolean(selectedTemplateId && candidates.includes(selectedTemplateId))
+            const rowTemplateId = fitsCurrentTemplate ? selectedTemplateId : candidates[0] ?? null
+            const rowTemplate = rowTemplateId ? templatesById.get(rowTemplateId) ?? null : null
+            const issues = rowTemplateId
+                ? getTemplateValidationIssues(record, requiredFieldsByTemplate.get(rowTemplateId) ?? [])
+                : []
+
+            let disabledReason: string | null = null
+            if (record.is_exportable === false) {
+                disabledReason = (record.inactive_reasons ?? []).join(', ') || 'Registro inactivo'
+            } else if (!rowTemplate) {
+                disabledReason = `Sin plantilla de ${documentTypeLabel} para este registro`
+            } else if (selectedTemplateId && !fitsCurrentTemplate) {
+                disabledReason = `Usa otra plantilla (${rowTemplate.name}). Imprímelo en otra tanda.`
+            } else if (issues.length > 0) {
+                disabledReason = `Datos incompletos: ${issues.map(issue => issue.field).join(', ')}`
+            }
+
+            states.set(record.id, {
+                templateName: rowTemplate?.name ?? null,
+                alternativeCount: Math.max(0, candidates.length - 1),
+                isDraftTemplate: rowTemplate ? !rowTemplate.production_enabled : false,
+                disabledReason,
+            })
+        }
+
+        return states
+    }, [documentTypeLabel, products, requiredFieldsByTemplate, selectedTemplateId, templatesById])
+
+    const selectedProducts = selectedRecords
+
+    const toggleRecordSelection = useCallback((id: string) => {
+        setSelectedIds(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])
+    }, [])
+
+    // "Seleccionar todos" solo toma registros que comparten la plantilla vigente o la del primer disponible.
+    const toggleAllCompatibleRecords = useCallback(() => {
+        const selectable = products.filter(record => !recordRowStates.get(record.id)?.disabledReason)
+        const anchorTemplateId = selectedTemplateId ?? (selectable[0] ? getRecordTemplateCandidates(selectable[0])[0] : null)
+        const compatibleIds = selectable
+            .filter(record => anchorTemplateId && getRecordTemplateCandidates(record).includes(anchorTemplateId))
+            .map(record => record.id)
+        const allSelected = compatibleIds.length > 0 && compatibleIds.every(id => selectedIds.includes(id))
+
+        setSelectedIds(allSelected ? [] : Array.from(new Set([...selectedIds, ...compatibleIds])))
+    }, [products, recordRowStates, selectedIds, selectedTemplateId])
 
     const createOfEntry = useCallback((productId: string): OfPrintEntry => {
         ofEntryIdRef.current += 1
@@ -650,7 +737,8 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
 
     const [hasSearched, setHasSearched] = useState(false)
 
-    const filteredOutCount = products.length - validProducts.length
+    const unavailableCount = products.filter(record => recordRowStates.get(record.id)?.disabledReason).length
+    const coreResultsTruncated = searchMeta !== null && searchMeta.coreTotal > searchMeta.coreLimit
     const canPrintWithAgent = agentOnline === true && printerDetected
     const canPrintWithWebUsb = webUsbSupported && webUsbConnection !== null
     const agentNeedsUpdate = agentVersion !== null && agentVersion !== PRINT_AGENT_VERSION
@@ -673,27 +761,50 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
         )
     )
 
-    useEffect(() => {
+    const resetSearchResults = useCallback(() => {
         setSelectedIds([])
         setProducts([])
+        setSearchMeta(null)
         setHasSearched(false)
+        setTemplateOverrideId(null)
         setShowOfEntryDialog(false)
         setOfEntries({})
-    }, [selectedTemplateId])
+    }, [])
 
-    const handleSearch = useCallback(async () => {
+    const runSearch = useCallback(async (nextDocumentType: PrintDocumentType) => {
+        if (textFilter.trim().length < MIN_PRINT_SEARCH_LENGTH) {
+            toast.error(`Escribe al menos ${MIN_PRINT_SEARCH_LENGTH} caracteres del código o la descripción.`)
+            return
+        }
+
         setLoading(true)
         setHasSearched(true)
         try {
-            const result = await getFilteredProducts(textFilter || null, 1, 500, selectedTemplateId)
-            setProducts(result.products as unknown as GenerateProduct[])
+            const result = await searchPrintRecordsAction(textFilter, nextDocumentType)
+            setProducts(result.records as unknown as GenerateProduct[])
+            setSearchMeta({
+                coreTotal: result.coreTotal,
+                coreLimit: result.coreLimit,
+                datasetLimitReached: result.datasetLimitReached,
+            })
             setSelectedIds([])
+            setTemplateOverrideId(null)
         } catch (err: unknown) {
-            toast.error('Error al cargar productos: ' + ((err as Error)?.message || 'Error desconocido'))
+            toast.error('Error al buscar: ' + ((err as Error)?.message || 'Error desconocido'))
         } finally {
             setLoading(false)
         }
-    }, [selectedTemplateId, textFilter])
+    }, [textFilter])
+
+    const handleSearch = useCallback(() => runSearch(documentType), [documentType, runSearch])
+
+    const changeDocumentType = useCallback((nextDocumentType: PrintDocumentType) => {
+        if (nextDocumentType === documentType) return
+        setDocumentType(nextDocumentType)
+        const keepSearch = hasSearched && textFilter.trim().length >= MIN_PRINT_SEARCH_LENGTH
+        resetSearchResults()
+        if (keepSearch) void runSearch(nextDocumentType)
+    }, [documentType, hasSearched, resetSearchResults, runSearch, textFilter])
 
     const handlePrintProduct = async (product: GenerateProduct, runtimeOverrides: PrintRuntimeOverrides = {}): Promise<boolean> => {
         if (!selectedTemplate) return false
@@ -1039,30 +1150,76 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
 
     return (
         <div className="flex flex-col gap-6">
-            {/* Template picker at the top */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+            {/* Tipo de documento y plantilla resuelta por los registros seleccionados */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     <FileText className="w-5 h-5 text-indigo-500 shrink-0" />
-                    <span className="text-sm font-semibold text-slate-700">Plantilla:</span>
-                    <TemplatePicker
-                        templates={templates}
-                        selectedTemplateId={selectedTemplateId}
-                        onSelect={setSelectedTemplateId}
-                    />
+                    <span className="text-sm font-semibold text-slate-700">Tipo de documento:</span>
+                    <div className="flex flex-wrap bg-slate-100 p-0.5 rounded-lg">
+                        {availableDocumentTypes.map(option => (
+                            <button
+                                key={option.value}
+                                type="button"
+                                onClick={() => changeDocumentType(option.value)}
+                                className={`px-4 py-1.5 text-sm font-semibold rounded-md transition-all ${
+                                    documentType === option.value ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                                }`}
+                            >
+                                {option.label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
-                {selectedTemplate && (
-                    <span className="text-xs text-slate-400">
-                        {selectedTemplate.width_mm}&times;{selectedTemplate.height_mm}mm
-                        {requiresAgent && thermalLayout?.ok
-                            ? ` - 3nStar ${thermalLayout.mediaWidthMm}x${thermalLayout.mediaLengthMm}mm - ${thermalLayout.message}`
-                            : ` - ${selectedTemplate.orientation}`}
-                    </span>
-                )}
+                <div className="flex flex-wrap items-center gap-3">
+                    <LayoutTemplate className="w-5 h-5 text-indigo-500 shrink-0" />
+                    <span className="text-sm font-semibold text-slate-700">Plantilla:</span>
+                    {selectedTemplate ? (
+                        compatibleTemplateIds.length > 1 ? (
+                            <select
+                                value={selectedTemplate.id}
+                                onChange={(e) => setTemplateOverrideId(e.target.value)}
+                                className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            >
+                                {compatibleTemplateIds.map((templateId, index) => {
+                                    const template = templatesById.get(templateId)
+                                    if (!template) return null
+                                    return (
+                                        <option key={templateId} value={templateId}>
+                                            {template.name}
+                                            {index === 0 ? ' (predeterminada)' : ''}
+                                            {!template.production_enabled ? ' · borrador' : ''}
+                                        </option>
+                                    )
+                                })}
+                            </select>
+                        ) : (
+                            <span className="text-sm font-medium text-slate-800">{selectedTemplate.name}</span>
+                        )
+                    ) : (
+                        <span className="text-sm text-slate-400">Automática: se asigna al seleccionar un registro</span>
+                    )}
+                    {selectedTemplate && !selectedTemplate.production_enabled && (
+                        <Badge className="bg-amber-50 text-amber-700 ring-1 ring-amber-600/20 hover:bg-amber-50 text-[10px] font-bold uppercase tracking-tight">
+                            Borrador · no visible para producción
+                        </Badge>
+                    )}
+                    {selectedTemplate && (
+                        <span className="text-xs text-slate-400 sm:ml-auto">
+                            {selectedTemplate.width_mm}&times;{selectedTemplate.height_mm}mm
+                            {requiresAgent && thermalLayout?.ok
+                                ? ` - 3nStar ${thermalLayout.mediaWidthMm}x${thermalLayout.mediaLengthMm}mm - ${thermalLayout.message}`
+                                : ` - ${selectedTemplate.orientation}`}
+                        </span>
+                    )}
+                </div>
             </div>
 
-            {!selectedTemplate && (
+            {availableDocumentTypes.length === 0 && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-700">
-                    No hay plantillas activas. Crea una desde <Link href="/templates" className="underline">Plantillas</Link>.
+                    No hay plantillas habilitadas para producción.
+                    {canSeeDraftTemplates && (
+                        <> Actívalas desde <Link href="/templates" className="underline">Plantillas</Link>.</>
+                    )}
                 </div>
             )}
 
@@ -1073,7 +1230,7 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                         <Input
                             type="text"
-                            placeholder="Buscar por código, nombre, color..."
+                            placeholder="Buscar por código, descripción, color o proyecto..."
                             value={textFilter}
                             onChange={(e) => setTextFilter(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') handleSearch() }}
@@ -1088,20 +1245,18 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
                             </button>
                         )}
                     </div>
-                    <Button onClick={handleSearch} disabled={loading} className="shrink-0">
+                    <Button onClick={handleSearch} disabled={loading || availableDocumentTypes.length === 0} className="shrink-0">
                         {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Search className="w-4 h-4 mr-2" />}
                         Buscar
                     </Button>
                 </div>
                 <p className="text-xs text-slate-400 mt-2">
-                    {selectedTemplateUsesExternalRows
-                        ? 'Busca en los campos disponibles de la base de datos asociada'
-                        : 'Busca en codigo, nombre, color, referencia, medida comercial'}
+                    Busca en el catálogo (SKU, nombre, color, referencia) y en las bases de datos de proyectos con plantilla de {documentTypeLabel}.
                 </p>
             </div>
 
             {/* Printer settings */}
-            {selectedTemplate && (
+            {availableDocumentTypes.length > 0 && (
                 <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col gap-4">
                     <div className="flex flex-wrap items-center gap-4">
                         <div className="flex items-center gap-2">
@@ -1402,37 +1557,41 @@ export function PrintClient({ templates, rules, canEditAgentUrl = false, canUseW
             {!hasSearched ? (
                 <div className="flex flex-col items-center justify-center py-20 text-slate-400 border-2 border-dashed border-slate-200 rounded-xl">
                     <Search className="w-12 h-12 mb-3 text-slate-300" />
-                    <p className="text-lg font-medium">Selecciona filtros y presiona <strong>Buscar</strong></p>
-                    <p className="text-sm">para ver los {recordLabelPlural} disponibles</p>
+                    <p className="text-lg font-medium">Escribe el código o la descripción y presiona <strong>Buscar</strong></p>
+                    <p className="text-sm">La plantilla de {documentTypeLabel} se asigna según el producto o el proyecto</p>
                 </div>
             ) : loading ? (
                 <div className="flex items-center justify-center py-20">
                     <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
                 </div>
-            ) : validProducts.length === 0 ? (
+            ) : products.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-20 text-slate-400 border-2 border-dashed border-slate-200 rounded-xl">
                     <X className="w-12 h-12 mb-3 text-slate-300" />
                     <p className="text-lg font-medium">Sin resultados</p>
-                    <p className="text-sm">{products.length > 0 ? `${products.length} ${recordLabel}(s) incompleto(s) para esta plantilla` : 'Prueba con otros filtros o termino de busqueda'}</p>
+                    <p className="text-sm">Prueba con otro código o descripción</p>
                 </div>
             ) : (
                 <>
-                {filteredOutCount > 0 && (
-                    <p className="text-xs text-amber-600 -mt-3">
-                        {filteredOutCount} {recordLabel}(s) oculto(s) por no cumplir con la plantilla
-                    </p>
+                {(unavailableCount > 0 || coreResultsTruncated || searchMeta?.datasetLimitReached) && (
+                    <div className="flex flex-col gap-1 -mt-3 text-xs text-amber-600">
+                        {coreResultsTruncated && (
+                            <p>Mostrando {searchMeta?.coreLimit} de {searchMeta?.coreTotal} productos del catálogo. Escribe un término más específico.</p>
+                        )}
+                        {searchMeta?.datasetLimitReached && (
+                            <p>Hay más registros de proyectos que coinciden. Escribe un término más específico.</p>
+                        )}
+                        {unavailableCount > 0 && (
+                            <p>{unavailableCount} registro(s) no se pueden imprimir en esta tanda; pasa el cursor sobre la fila para ver el motivo.</p>
+                        )}
+                    </div>
                 )}
-                <div className={selectedTemplateUsesExternalRows
-                    ? 'overflow-x-auto [&_table]:min-w-full'
-                    : 'overflow-x-auto [&_table]:w-full [&_table]:table-fixed [&_th:nth-child(1)]:w-10 [&_td:nth-child(1)]:w-10 [&_th:nth-child(2)]:w-36 [&_td:nth-child(2)]:w-36 [&_td:nth-child(2)]:whitespace-normal [&_td:nth-child(2)]:break-all [&_td:nth-child(2)]:overflow-hidden [&_th:nth-child(3)]:w-auto [&_td:nth-child(3)]:whitespace-normal [&_td:nth-child(3)]:break-words [&_td:nth-child(3)]:min-w-0 [&_th:nth-child(4)]:w-32 [&_td:nth-child(4)]:w-32 [&_td:nth-child(4)]:break-words'}>
-                <GenerateProductTable
-                    products={validProducts}
-                    onSelectionChange={setSelectedIds}
+                <PrintRecordTable
+                    records={products}
+                    rowStates={recordRowStates}
                     selectedIds={selectedIds}
-                    isExternalSource={selectedTemplateUsesExternalRows}
-                    hideActions
+                    onToggle={toggleRecordSelection}
+                    onToggleAll={toggleAllCompatibleRecords}
                 />
-                </div>
                 </>
             )}
 

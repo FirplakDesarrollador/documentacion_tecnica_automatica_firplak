@@ -20,6 +20,12 @@ import {
 } from '@/lib/templates/printRuntimeVariables'
 import { apiGuard } from '@/utils/auth/access'
 import { isExternalDatasetSchemaCompatible } from '@/lib/templates/externalDatasetCompatibility'
+import {
+    canSeeDraftPrintTemplates,
+    extractPrintCatalogFacts,
+    scorePrintApplicability,
+} from '@/lib/templates/printDocumentSelection'
+import { getPrintTemplateGate } from '@/lib/templates/printTemplatesServer'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -233,6 +239,14 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: 'Plantilla no encontrada o inactiva' }, { status: 404 })
         }
 
+        const printGate = await getPrintTemplateGate(payload.templateId)
+        if (!printGate) {
+            return NextResponse.json({ error: 'Plantilla no encontrada o inactiva' }, { status: 404 })
+        }
+        if (!printGate.productionEnabled && !canSeeDraftPrintTemplates(guard.access)) {
+            return NextResponse.json({ error: 'La plantilla no está habilitada para producción' }, { status: 403 })
+        }
+
         const dataSource = normalizeDataSource(templateSource.data_source)
         const templateUsesExternalRows = isExternalDataSource(dataSource)
         let renderElements: ServerTemplateElement[] = payload.elements
@@ -278,6 +292,15 @@ export async function POST(req: Request) {
                     { error },
                     { status: catalogTargetErrorStatus(error) }
                 )
+            }
+
+            const appliesToTarget = scorePrintApplicability(
+                printGate.applicability,
+                extractPrintCatalogFacts(resolvedTarget.context),
+                printGate.documentType,
+            ) !== null
+            if (!appliesToTarget) {
+                return NextResponse.json({ error: 'La plantilla no aplica a este producto' }, { status: 403 })
             }
 
             const persistedRenderSettings = getPersistedTemplateRenderSettings(resolvedTarget.template)
