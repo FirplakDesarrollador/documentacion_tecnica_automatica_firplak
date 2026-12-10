@@ -24,6 +24,15 @@ import {
 } from '@/lib/templates/catalogScope'
 import { listCatalogTargetContexts } from '@/lib/templates/catalogScopeServer'
 import {
+    isPrintDocumentType,
+    normalizePrintApplicability,
+    normalizePrintApplicabilityForDocument,
+    summarizeCorePrintCoverage,
+    type PrintApplicability,
+    type PrintCoverageSummary,
+    type PrintDocumentType,
+} from '@/lib/templates/printDocumentSelection'
+import {
     getPublicDocumentOptions,
     resolvePublicDocumentForProduct,
 } from '@/lib/productDocuments'
@@ -935,6 +944,161 @@ export async function validateExportFilenameLength(
         }
 
         return { success: true, count: products.length }
+    } catch (e) {
+        return { success: false, error: e instanceof Error ? e.message : String(e) }
+    }
+}
+
+export type TemplatePrintSettingsInput = {
+    document_type: PrintDocumentType
+    production_enabled: boolean
+    is_print_default: boolean
+    print_applicability: PrintApplicability
+}
+
+function revalidatePrintSurfaces() {
+    revalidatePath('/templates')
+    revalidatePath('/print')
+}
+
+export async function setTemplateProductionEnabledAction(id: string, enabled: boolean) {
+    await assertAdminAccess()
+
+    try {
+        await dbQuery(
+            `UPDATE public.plantillas_doc_tec
+             SET production_enabled = $1, updated_at = now()
+             WHERE id = $2`,
+            [enabled === true, id]
+        )
+        revalidatePrintSurfaces()
+        return { success: true }
+    } catch (e) {
+        return { success: false, error: e instanceof Error ? e.message : String(e) }
+    }
+}
+
+export async function updateTemplatePrintSettingsAction(id: string, settings: TemplatePrintSettingsInput) {
+    await assertAdminAccess()
+
+    if (!isPrintDocumentType(settings.document_type)) {
+        return { success: false, error: 'Tipo de documento inválido' }
+    }
+
+    try {
+        const applicability = normalizePrintApplicabilityForDocument(settings.print_applicability, settings.document_type)
+        await dbQuery(
+            `UPDATE public.plantillas_doc_tec
+             SET document_type = $1,
+                 production_enabled = $2,
+                 is_print_default = $3,
+                 print_applicability = $4::jsonb,
+                 updated_at = now()
+             WHERE id = $5`,
+            [
+                settings.document_type,
+                settings.production_enabled === true,
+                settings.is_print_default === true,
+                JSON.stringify(applicability),
+                id,
+            ]
+        )
+        revalidatePrintSurfaces()
+        return { success: true }
+    } catch (e) {
+        return { success: false, error: e instanceof Error ? e.message : String(e) }
+    }
+}
+
+type CoverageTemplateRow = {
+    id: string
+    name: string
+    data_source: string | null
+    document_type: string | null
+    brand_scope: string | null
+    private_label_client_name: string | null
+    production_enabled: boolean | null
+    is_print_default: boolean | null
+    print_applicability: unknown
+}
+
+export type TemplatePrintCoverage =
+    | { kind: 'core'; summary: PrintCoverageSummary }
+    | { kind: 'dataset'; datasets: { name: string; rows: number; sharedWith: string[] }[] }
+
+/**
+ * Simula la configuración de impresión aún sin guardar y reporta cuántos SKUs cubre
+ * y con qué plantillas productivas del mismo tipo los comparte.
+ */
+export async function getTemplatePrintCoverageAction(
+    id: string,
+    draft: TemplatePrintSettingsInput,
+): Promise<{ success: true; coverage: TemplatePrintCoverage } | { success: false; error: string }> {
+    await assertAdminAccess()
+
+    try {
+        const rows = await dbQuery(
+            `SELECT id, name, data_source, document_type, brand_scope, private_label_client_name,
+                    production_enabled, is_print_default, print_applicability
+             FROM public.plantillas_doc_tec
+             WHERE active = true`
+        ) as CoverageTemplateRow[]
+
+        const target = rows.find((row) => row.id === id)
+        if (!target) return { success: false, error: 'Plantilla no encontrada' }
+
+        const docType = isPrintDocumentType(draft.document_type) ? draft.document_type : 'label'
+        const draftTarget: CoverageTemplateRow = {
+            ...target,
+            document_type: docType,
+            production_enabled: true,
+            is_print_default: draft.is_print_default === true,
+            print_applicability: normalizePrintApplicability(draft.print_applicability),
+        }
+        const peers = rows
+            .filter((row) => row.id !== id && row.production_enabled === true && row.document_type === docType)
+        const dataSource = String(target.data_source || 'core_firplak').trim()
+
+        if (dataSource === 'core_firplak') {
+            const corePeers = peers.filter((row) => String(row.data_source || 'core_firplak').trim() === 'core_firplak')
+            const records = await dbQuery(
+                `SELECT id, family_code, product_type, use_destination, manufacturing_process, reference_code,
+                        resolved_private_label_client_name AS private_label_client_name,
+                        effective_attrs, ref_attrs
+                 FROM public.v_ui_generate_list
+                 WHERE is_exportable = true`
+            ) as Record<string, unknown>[]
+
+            return {
+                success: true,
+                coverage: { kind: 'core', summary: summarizeCorePrintCoverage([draftTarget, ...corePeers], records, id) },
+            }
+        }
+
+        const datasetLinks = await dbQuery(
+            `SELECT l.template_id, d.id AS dataset_id, d.name,
+                    (SELECT count(*) FROM public.custom_dataset_rows r WHERE r.dataset_id = d.id) AS rows
+             FROM public.template_dataset_links l
+             JOIN public.custom_datasets d ON d.id = l.dataset_id
+             UNION
+             SELECT t.id AS template_id, d.id AS dataset_id, d.name,
+                    (SELECT count(*) FROM public.custom_dataset_rows r WHERE r.dataset_id = d.id) AS rows
+             FROM public.plantillas_doc_tec t
+             JOIN public.custom_datasets d ON d.id::text = t.data_source`
+        ) as { template_id: string; dataset_id: string; name: string; rows: number | string }[]
+
+        const peerNames = new Map(peers.map((row) => [row.id, row.name]))
+        const datasets = datasetLinks
+            .filter((link) => link.template_id === id)
+            .map((link) => ({
+                name: link.name,
+                rows: Number(link.rows) || 0,
+                sharedWith: datasetLinks
+                    .filter((other) => other.dataset_id === link.dataset_id && peerNames.has(other.template_id))
+                    .map((other) => peerNames.get(other.template_id) as string),
+            }))
+
+        return { success: true, coverage: { kind: 'dataset', datasets } }
     } catch (e) {
         return { success: false, error: e instanceof Error ? e.message : String(e) }
     }

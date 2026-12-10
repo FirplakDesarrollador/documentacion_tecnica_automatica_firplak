@@ -14,6 +14,17 @@ import { NewTemplateDialog } from '@/components/templates/NewTemplateDialog'
 import { DeleteTemplateButton } from '@/components/templates/DeleteTemplateButton'
 import { DuplicateTemplateDialog } from '@/components/templates/DuplicateTemplateDialog'
 import { EditTemplateDialog } from '@/components/templates/EditTemplateDialog'
+import { TemplateProductionToggle } from '@/components/templates/TemplateProductionToggle'
+import {
+  TemplatePrintSettingsDialog,
+  type PrintRuleOptions,
+} from '@/components/templates/TemplatePrintSettingsDialog'
+import {
+  describePrintApplicability,
+  getPrintDocumentTypeLabel,
+  hasPrintApplicabilityRules,
+  normalizePrintApplicability,
+} from '@/lib/templates/printDocumentSelection'
 import {
   getCatalogScopeLabel,
   isCoreCatalogDataSource,
@@ -34,6 +45,50 @@ interface TemplateRow {
   active: boolean
   data_source: string
   catalog_scope?: string | null
+  production_enabled?: boolean | null
+  is_print_default?: boolean | null
+  print_applicability?: unknown
+}
+
+type FamilyRuleRow = {
+  family_code: string | null
+  family_name: string | null
+  product_type: string | null
+  use_destination: string | null
+  manufacturing_process: string | null
+}
+
+function uniqueSorted(values: (string | null)[]): string[] {
+  return Array.from(new Set(values.map((value) => String(value || '').trim().toUpperCase()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'es'))
+}
+
+async function loadPrintRuleOptions(): Promise<PrintRuleOptions> {
+  const rows = await dbQuery(
+    `SELECT family_code, family_name, product_type, use_destination, manufacturing_process
+     FROM public.families
+     ORDER BY family_code ASC`
+  ) as FamilyRuleRow[]
+
+  return {
+    families: (rows || [])
+      .filter((row) => row.family_code)
+      .map((row) => ({
+        code: String(row.family_code).trim().toUpperCase(),
+        name: row.family_name || '',
+        productType: row.product_type,
+        useDestination: row.use_destination,
+      })),
+    productTypes: uniqueSorted((rows || []).map((row) => row.product_type)),
+    useDestinations: uniqueSorted((rows || []).map((row) => row.use_destination)),
+    manufacturingProcesses: uniqueSorted((rows || []).map((row) => row.manufacturing_process)),
+  }
+}
+
+/** Postgres devuelve numeric como texto; el diálogo necesita número para validar franjas. */
+function toMillimeters(value: unknown): number | null {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
 function formatVersion(version: unknown): string {
@@ -51,7 +106,10 @@ function getTemplateCatalogScopeLabel(template: TemplateRow): string | null {
 }
 
 export default async function TemplatesPage() {
-    const templates = await dbQuery(`SELECT * FROM public.plantillas_doc_tec ORDER BY created_at ASC`) || []
+    const [templates, printRuleOptions] = await Promise.all([
+        dbQuery(`SELECT * FROM public.plantillas_doc_tec ORDER BY created_at ASC`).then((rows) => rows || []),
+        loadPrintRuleOptions(),
+    ])
 
     return (
         <div className="flex flex-col gap-8">
@@ -79,24 +137,27 @@ export default async function TemplatesPage() {
                                 <TableHead className="uppercase tracking-wider text-[10px] font-bold text-slate-500">Dimensiones (mm)</TableHead>
                                 <TableHead className="uppercase tracking-wider text-[10px] font-bold text-slate-500">Versión</TableHead>
                                 <TableHead className="uppercase tracking-wider text-[10px] font-bold text-slate-500">Estado</TableHead>
+                                <TableHead className="uppercase tracking-wider text-[10px] font-bold text-slate-500">Impresión</TableHead>
                                 <TableHead className="text-right uppercase tracking-wider text-[10px] font-bold text-slate-500">Acciones</TableHead>
                             </TableRow>
                         </TableHeader>
                     <TableBody>
                         {templates.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={7} className="h-24 text-center">
+                                <TableCell colSpan={8} className="h-24 text-center">
                                     No se encontraron plantillas.
                                 </TableCell>
                             </TableRow>
                         ) : (
                             templates.map((template: TemplateRow) => {
                                 const catalogScopeLabel = getTemplateCatalogScopeLabel(template)
+                                const printApplicability = normalizePrintApplicability(template.print_applicability)
+                                const isCoreTemplate = isCoreCatalogDataSource(template.data_source)
 
                                 return (
                                 <TableRow key={template.id}>
                                     <TableCell className="font-medium">{template.name}</TableCell>
-                                    <TableCell className="capitalize">{template.document_type}</TableCell>
+                                    <TableCell>{getPrintDocumentTypeLabel(template.document_type)}</TableCell>
                                     <TableCell>
                                         {catalogScopeLabel ? (
                                             <Badge variant="secondary" className="text-[10px] font-bold uppercase tracking-tight">
@@ -124,11 +185,36 @@ export default async function TemplatesPage() {
                                             <Badge className="bg-slate-50 text-slate-400 ring-1 ring-slate-400/10 hover:bg-slate-50 text-[10px] px-2 py-0.5 font-bold uppercase tracking-tight">Inactiva</Badge>
                                         )}
                                     </TableCell>
+                                    <TableCell>
+                                        <div className="flex flex-col items-start gap-1">
+                                            <TemplateProductionToggle id={template.id} enabled={template.production_enabled === true} />
+                                            {isCoreTemplate && hasPrintApplicabilityRules(printApplicability) && (
+                                                <span className="max-w-[220px] text-[10px] leading-tight text-slate-500">
+                                                    {describePrintApplicability(printApplicability)}
+                                                </span>
+                                            )}
+                                            {template.is_print_default && (
+                                                <span className="text-[10px] font-semibold text-indigo-600">Predeterminada</span>
+                                            )}
+                                        </div>
+                                    </TableCell>
                                     <TableCell className="text-right">
                                         <div className="flex items-center justify-end gap-2">
                                             <Link href={`/templates/builder?id=${template.id}`}>
                                                 <Button variant="ghost" size="sm" className="font-semibold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50">Configurar</Button>
                                             </Link>
+                                            <TemplatePrintSettingsDialog
+                                                id={template.id}
+                                                name={template.name}
+                                                isCoreCatalog={isCoreTemplate}
+                                                documentType={template.document_type}
+                                                templateWidthMm={toMillimeters(template.width_mm)}
+                                                templateHeightMm={toMillimeters(template.height_mm)}
+                                                productionEnabled={template.production_enabled === true}
+                                                isPrintDefault={template.is_print_default === true}
+                                                printApplicability={template.print_applicability}
+                                                ruleOptions={printRuleOptions}
+                                            />
                                             <EditTemplateDialog
                                                 id={template.id}
                                                 currentName={template.name}
