@@ -1,29 +1,49 @@
 'use server'
 
 import { assertPermission } from '@/utils/auth/access'
-import { composeProductsByFilters, type ProductFilters } from '@/lib/engine/product_composer'
+import { composeProductsByFilters } from '@/lib/engine/product_composer'
 import { dbQuery, supabaseServer } from '@/lib/supabase'
-import { listCatalogTargetContexts } from '@/lib/templates/catalogScopeServer'
-import { normalizeCatalogScope, type CatalogScope, type TemplateBrandScope } from '@/lib/templates/catalogScope'
 import { isExternalDatasetSchemaCompatible } from '@/lib/templates/externalDatasetCompatibility'
-
-type PrintTemplateSource = {
-    id: string
-    data_source: string | null
-    brand_scope: string | null
-    private_label_client_name: string | null
-    catalog_scope: CatalogScope | null
-    elements_json: string | null
-}
+import {
+    canSeeDraftPrintTemplates,
+    getPrintDocumentTypeLabel,
+    normalizePrintDocumentType,
+    rankCoreTemplatesForRecord,
+    rankDatasetTemplates,
+} from '@/lib/templates/printDocumentSelection'
+import { loadVisiblePrintTemplates, type PrintTemplateOption } from '@/lib/templates/printTemplatesServer'
 
 type DatasetRow = {
     id: string
+    dataset_id: string
+    dataset_name: string | null
     data_json: string | Record<string, unknown> | null
+}
+
+export type PrintRecord = Record<string, unknown> & {
+    id: string
+    code: string
+    final_name_es: string | null
+    print_source: 'core' | 'dataset'
+    print_origin: string
+    print_candidates: string[]
+}
+
+export type PrintSearchResult = {
+    records: PrintRecord[]
+    documentTypeLabel: string
+    coreTotal: number
+    coreLimit: number
+    datasetLimitReached: boolean
 }
 
 const CORE_FIRPLAK_SOURCE = 'core_firplak'
 const GENERIC_DATASETS_SOURCE = 'custom_datasets'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MIN_PRINT_SEARCH_LENGTH = 2
+const CORE_RESULT_LIMIT = 200
+const DATASET_RESULT_LIMIT = 200
+const MAX_SEARCH_WORDS = 6
 
 function asRecord(value: unknown): Record<string, unknown> {
     return value && typeof value === 'object' && !Array.isArray(value)
@@ -52,23 +72,15 @@ function stringField(record: Record<string, unknown>, keys: string[]): string | 
     return null
 }
 
-function matchesDatasetSearch(record: Record<string, unknown>, search: string | null): boolean {
-    const query = search?.trim().toLowerCase()
-    if (!query) return true
-
-    const haystack = Object.values(record)
-        .map((value) => {
-            if (value === null || value === undefined) return ''
-            if (typeof value === 'object') return JSON.stringify(value)
-            return String(value)
-        })
-        .join(' ')
-        .toLowerCase()
-
-    return query.split(/\s+/).filter(Boolean).every((word) => haystack.includes(word))
+function normalizeDataSource(value: string | null | undefined): string {
+    return String(value || CORE_FIRPLAK_SOURCE).trim()
 }
 
-function mapDatasetRow(row: DatasetRow) {
+function getSearchWords(search: string): string[] {
+    return search.trim().split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS)
+}
+
+function mapDatasetRow(row: DatasetRow, candidates: string[]): PrintRecord {
     const parsed = parseDatasetJson(row.data_json)
     const code = stringField(parsed, ['code', 'sku', 'codigo', 'id']) || row.id
     const finalNameEs = stringField(parsed, [
@@ -80,125 +92,150 @@ function mapDatasetRow(row: DatasetRow) {
         'descripcion',
         'description',
     ]) || 'Registro dataset'
+    const datasetName = row.dataset_name?.trim() || 'Base de datos'
+    const project = stringField(parsed, ['proyecto', 'PROYECTO', 'project'])
 
     return {
         ...parsed,
         id: row.id,
         code,
         final_name_es: finalNameEs,
+        color_name: stringField(parsed, ['color', 'COLOR']),
         status: 'ACTIVO',
         is_external: true,
+        dataset_id: row.dataset_id,
+        print_source: 'dataset',
+        print_origin: project ? `Proyecto: ${project}` : `Base: ${datasetName}`,
+        print_dataset_name: datasetName,
+        print_candidates: candidates,
     }
 }
 
-async function getTemplateSource(templateId: string | null): Promise<PrintTemplateSource | null> {
-    if (!templateId) return null
+async function searchCoreRecords(search: string, templates: PrintTemplateOption[]) {
+    if (templates.length === 0) return { records: [] as PrintRecord[], total: 0 }
 
-    const rows = await dbQuery(
-        `SELECT id, data_source, brand_scope, private_label_client_name, elements_json,
-                to_jsonb(plantillas_doc_tec)->>'catalog_scope' AS catalog_scope
-         FROM public.plantillas_doc_tec
-         WHERE id = $1
-         LIMIT 1`,
-        [templateId]
-    ) as PrintTemplateSource[]
-
-    return rows[0] ?? null
-}
-
-async function getLinkedDatasetIds(templateId: string, elementsJson: string | null): Promise<string[]> {
-    const rows = await dbQuery(
-        `SELECT d.id AS dataset_id, d.schema_json
-         FROM public.template_dataset_links l
-         JOIN public.custom_datasets d ON d.id = l.dataset_id
-         WHERE l.template_id = $1`,
-        [templateId]
-    ) as { dataset_id: string | null; schema_json: unknown }[]
-
-    return rows
-        .filter((row) => isExternalDatasetSchemaCompatible(elementsJson, row.schema_json))
-        .map((row) => row.dataset_id)
-        .filter((id): id is string => Boolean(id))
-}
-
-async function getDatasetProducts(datasetIds: string[], search: string | null, page: number, pageSize: number) {
-    if (datasetIds.length === 0) return { products: [], totalCount: 0 }
-
-    const safeDatasetIds = datasetIds.map((id) => id.replace(/'/g, "''"))
-    const rows = await dbQuery(
-        `SELECT id, data_json
-         FROM public.custom_dataset_rows
-         WHERE dataset_id IN (${safeDatasetIds.map((id) => `'${id}'`).join(',')})
-         ORDER BY created_at ASC
-         LIMIT 5000`
-    ) as DatasetRow[]
-
-    const filteredRows = rows.filter((row) => matchesDatasetSearch(parseDatasetJson(row.data_json), search))
-    const offset = (page - 1) * pageSize
-    const products = filteredRows
-        .slice(offset, offset + pageSize)
-        .map(mapDatasetRow)
-
-    return {
-        products,
-        totalCount: filteredRows.length,
-    }
-}
-
-export async function getFilteredProducts(
-    search: string | null,
-    page: number = 1,
-    pageSize: number = 500,
-    templateId: string | null = null
-) {
-    await assertPermission('action:print')
-
-    const templateSource = await getTemplateSource(templateId)
-    const dataSource = String(templateSource?.data_source || CORE_FIRPLAK_SOURCE).trim()
-
-    if (dataSource === GENERIC_DATASETS_SOURCE && templateSource?.id) {
-        const linkedDatasetIds = await getLinkedDatasetIds(templateSource.id, templateSource.elements_json)
-        return getDatasetProducts(linkedDatasetIds, search, page, pageSize)
-    }
-
-    if (dataSource !== CORE_FIRPLAK_SOURCE && UUID_PATTERN.test(dataSource)) {
-        return getDatasetProducts([dataSource], search, page, pageSize)
-    }
-
-    const brandScope: TemplateBrandScope = templateSource?.brand_scope === 'private_label'
-        ? 'private_label'
-        : 'firplak'
-    const catalogScope = normalizeCatalogScope(templateSource?.catalog_scope)
-
-    if (dataSource === CORE_FIRPLAK_SOURCE && catalogScope !== 'sku') {
-        const result = await listCatalogTargetContexts({
-            scope: catalogScope,
-            search,
-            brandScope,
-            privateLabelClientName: templateSource?.private_label_client_name,
-            limit: pageSize,
-            offset: (page - 1) * pageSize,
-        })
+    const result = await composeProductsByFilters({ search }, CORE_RESULT_LIMIT, 0)
+    const records = result.products.map((product): PrintRecord => {
+        const record = product as unknown as Record<string, unknown>
+        const clientName = typeof product.private_label_client_name === 'string'
+            ? product.private_label_client_name.trim()
+            : ''
 
         return {
-            products: result.targets,
-            totalCount: result.totalCount,
+            ...record,
+            id: product.id,
+            code: product.code,
+            final_name_es: product.final_name_es,
+            print_source: 'core',
+            print_origin: clientName ? `Marca propia: ${clientName}` : 'Firplak',
+            print_candidates: rankCoreTemplatesForRecord(templates, record),
+        }
+    })
+
+    return { records, total: result.totalCount }
+}
+
+/** Relaciona cada base de datos con las plantillas visibles que la usan. */
+async function getDatasetTemplateMap(templates: PrintTemplateOption[]): Promise<Map<string, PrintTemplateOption[]>> {
+    const byDataset = new Map<string, PrintTemplateOption[]>()
+    const addTemplate = (datasetId: string, template: PrintTemplateOption) => {
+        byDataset.set(datasetId, [...(byDataset.get(datasetId) ?? []), template])
+    }
+
+    const genericTemplates = templates.filter((template) => normalizeDataSource(template.data_source) === GENERIC_DATASETS_SOURCE)
+    for (const template of templates) {
+        const dataSource = normalizeDataSource(template.data_source)
+        if (dataSource !== GENERIC_DATASETS_SOURCE && UUID_PATTERN.test(dataSource)) {
+            addTemplate(dataSource, template)
         }
     }
 
-    const filters: ProductFilters = {}
-    if (search) filters.search = search
-    if (brandScope === 'private_label') {
-        filters.brandFilter = {
-            scope: 'private_label',
-            clientName: String(templateSource?.private_label_client_name || '').trim(),
-        }
-    } else {
-        filters.brandFilter = { scope: 'firplak' }
+    if (genericTemplates.length === 0) return byDataset
+
+    const templateIds = genericTemplates.map((template) => template.id).filter((id) => UUID_PATTERN.test(id))
+    const links = await dbQuery(
+        `SELECT l.template_id, l.dataset_id, d.schema_json
+         FROM public.template_dataset_links l
+         JOIN public.custom_datasets d ON d.id = l.dataset_id
+         WHERE l.template_id IN (${templateIds.map((id) => `'${id}'`).join(',')})`
+    ) as { template_id: string; dataset_id: string | null; schema_json: unknown }[]
+
+    for (const link of links || []) {
+        const template = genericTemplates.find((item) => item.id === link.template_id)
+        if (!template || !link.dataset_id || !UUID_PATTERN.test(link.dataset_id)) continue
+        if (!isExternalDatasetSchemaCompatible(template.elements_json, link.schema_json)) continue
+        addTemplate(link.dataset_id, template)
     }
 
-    const result = await composeProductsByFilters(filters, pageSize, (page - 1) * pageSize)
-    return result
+    return byDataset
+}
+
+async function searchDatasetRecords(search: string, templates: PrintTemplateOption[]) {
+    const templatesByDataset = await getDatasetTemplateMap(templates)
+    const datasetIds = Array.from(templatesByDataset.keys())
+    if (datasetIds.length === 0) return { records: [] as PrintRecord[], limitReached: false }
+
+    const words = getSearchWords(search)
+    const wordClauses = words
+        .map((_word, index) => `AND EXISTS (
+            SELECT 1 FROM jsonb_each_text(r.data_json) field
+            WHERE field.value ILIKE $${index + 1}
+        )`)
+        .join('\n')
+
+    const rows = await dbQuery(
+        `SELECT r.id, r.dataset_id, d.name AS dataset_name, r.data_json
+         FROM public.custom_dataset_rows r
+         JOIN public.custom_datasets d ON d.id = r.dataset_id
+         WHERE r.dataset_id IN (${datasetIds.map((id) => `'${id}'`).join(',')})
+           AND jsonb_typeof(r.data_json) = 'object'
+           ${wordClauses}
+         ORDER BY d.name ASC, r.created_at ASC
+         LIMIT ${DATASET_RESULT_LIMIT}`,
+        words.map((word) => `%${word.replace(/[\\%_]/g, (match) => `\\${match}`)}%`)
+    ) as DatasetRow[]
+
+    const records = (rows || []).map((row) =>
+        mapDatasetRow(row, rankDatasetTemplates(templatesByDataset.get(row.dataset_id) ?? []))
+    )
+
+    return { records, limitReached: records.length >= DATASET_RESULT_LIMIT }
+}
+
+/**
+ * Buscador universal de /print: el operario escribe código o descripción y recibe
+ * productos del catálogo y registros de bases externas con sus plantillas aplicables.
+ */
+export async function searchPrintRecordsAction(search: string, documentType: string): Promise<PrintSearchResult> {
+    const access = await assertPermission('action:print')
+    const docType = normalizePrintDocumentType(documentType)
+    const query = String(search || '').trim()
+    const emptyResult: PrintSearchResult = {
+        records: [],
+        documentTypeLabel: getPrintDocumentTypeLabel(docType),
+        coreTotal: 0,
+        coreLimit: CORE_RESULT_LIMIT,
+        datasetLimitReached: false,
+    }
+
+    if (query.length < MIN_PRINT_SEARCH_LENGTH) return emptyResult
+
+    const templates = (await loadVisiblePrintTemplates(canSeeDraftPrintTemplates(access)))
+        .filter((template) => template.document_type === docType)
+    const coreTemplates = templates.filter((template) => normalizeDataSource(template.data_source) === CORE_FIRPLAK_SOURCE)
+    const externalTemplates = templates.filter((template) => normalizeDataSource(template.data_source) !== CORE_FIRPLAK_SOURCE)
+
+    const [core, datasets] = await Promise.all([
+        searchCoreRecords(query, coreTemplates),
+        searchDatasetRecords(query, externalTemplates),
+    ])
+
+    return {
+        ...emptyResult,
+        records: [...core.records, ...datasets.records],
+        coreTotal: core.total,
+        datasetLimitReached: datasets.limitReached,
+    }
 }
 
 export async function resolvePrintAssetsAction(assetIds: string[]) {

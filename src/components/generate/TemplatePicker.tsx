@@ -19,6 +19,7 @@ import {
     isCoreCatalogDataSource,
     type CatalogScope,
 } from '@/lib/templates/catalogScope'
+import { getPrintDocumentTypeLabel } from '@/lib/templates/printDocumentSelection'
 
 export interface TemplateOption {
     id: string
@@ -57,7 +58,6 @@ export function TemplatePicker({ templates, selectedTemplateId, onSelect, update
     const selected = templates.find(t => t.id === selectedTemplateId)
 
     const handleSelect = (id: string) => {
-        console.log("[TemplatePicker] handleSelect disparado con ID:", id)
         if (onSelect) onSelect(id)
         if (updateUrl) {
             const params = new URLSearchParams(searchParams.toString())
@@ -112,7 +112,7 @@ export function TemplatePicker({ templates, selectedTemplateId, onSelect, update
                                 )}
                             </div>
                             <span className="text-xs text-slate-400 pl-0">
-                                {t.document_type} · {t.width_mm}×{t.height_mm}mm · {t.print_target === 'agent_3nstar' && t.media_width_mm && t.media_length_mm
+                                {getPrintDocumentTypeLabel(t.document_type)} · {t.width_mm}×{t.height_mm}mm · {t.print_target === 'agent_3nstar' && t.media_width_mm && t.media_length_mm
                                     ? `3nStar ${t.media_width_mm}×${t.media_length_mm}mm`
                                     : t.orientation}
                             </span>

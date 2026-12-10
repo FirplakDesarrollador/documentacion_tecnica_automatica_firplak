@@ -21,6 +21,7 @@ interface ViewProductRow {
     product_type: string | null
     zone_home: string | null
     use_destination: string | null
+    manufacturing_process?: string | null
     assembled_default: boolean | null
     allowed_lines: string | string[] | null
     product_name: string | null
@@ -62,6 +63,7 @@ export interface ComposedProduct extends ReturnType<typeof resolveKitLabelFields
     product_type: string | null;
     zone_home: string | null;
     use_destination: string | null;
+    manufacturing_process: string | null;
     assembled_flag: boolean;
     allowed_lines: string[];
 
@@ -157,6 +159,7 @@ export function mapRowToComposedProduct(row: ViewProductRow, options: EffectiveC
         product_type: row.product_type,
         zone_home: row.zone_home,
         use_destination: effectiveContext.resolved_use_destination,
+        manufacturing_process: row.manufacturing_process ?? null,
         assembled_flag: row.assembled_default || false,
         allowed_lines: Array.isArray(row.allowed_lines) ? row.allowed_lines : [],
 
