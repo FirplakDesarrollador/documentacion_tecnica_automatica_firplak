@@ -161,7 +161,10 @@ export async function getSapCostedBom(
   function toCostedInput(node: FullSapBomNode, parentCategory: SapBomCostCategory | null = null): CostedBomInputNode {
     const itemMaster = itemMasterByCode.get(node.itemCode)
     const average = averagesByCode.get(node.itemCode)
-    const costCategory = resolveComponentCostCategory(itemMaster?.componentCategory, parentCategory)
+    const costCategory = resolveComponentCostCategory(itemMaster?.componentCategory, parentCategory, {
+      itemsGroupCode: itemMaster?.itemsGroupCode ?? null,
+      itemName: itemMaster?.itemName ?? node.itemName,
+    })
     return {
       itemCode: node.itemCode,
       itemName: itemMaster?.itemName ?? average?.itemName ?? node.itemName,

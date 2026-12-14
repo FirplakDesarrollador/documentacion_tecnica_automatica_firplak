@@ -14,7 +14,7 @@ export type DirectSapCost = {
   warning: string | null
 }
 
-export type CostedBomCategory = 'material' | 'packaging' | 'mo' | 'cif'
+export type CostedBomCategory = 'material' | 'packaging' | 'mo' | 'cif' | 'pending'
 
 export type CostedBomInputNode = {
   itemCode: string
