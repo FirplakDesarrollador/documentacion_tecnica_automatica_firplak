@@ -94,7 +94,7 @@ type BomNode = {
   pendingCostCount: number
   isPartial: boolean
   costSource: CostSource
-  costCategory: 'material' | 'packaging' | 'mo' | 'cif'
+  costCategory: 'material' | 'packaging' | 'mo' | 'cif' | 'pending'
   loaded: boolean
 }
 
@@ -157,7 +157,7 @@ type CostedBomExportRow = {
   isPartial: boolean
   pendingCostCount: number
   warning: string | null
-  costCategory: 'material' | 'packaging' | 'mo' | 'cif'
+  costCategory: 'material' | 'packaging' | 'mo' | 'cif' | 'pending'
   subtotalMP: number | null
   subtotalMO: number | null
   subtotalCIF: number | null
@@ -1173,7 +1173,7 @@ function BomRowView({
         <div className="px-3 py-2 text-right tabular-nums text-slate-800">{formatSapQuantity(node.quantity)}</div>
           <div className="px-3 py-2 text-center text-slate-600">{node.inventoryUom || '—'}</div>
           {costsReady ? <>
-          <div className="px-3 py-2 text-center text-xs font-medium text-slate-600">{node.costCategory === 'mo' ? 'MO' : node.costCategory.toUpperCase()}</div>
+          <div className="px-3 py-2 text-center text-xs font-medium text-slate-600">{node.costCategory === 'pending' ? 'Pendiente' : node.costCategory === 'mo' ? 'MO' : node.costCategory.toUpperCase()}</div>
           <div className={['px-3 py-2 text-right tabular-nums', node.isPartial ? 'text-amber-700' : 'text-slate-900'].join(' ')}>{formatCost(node.structuralUnitCost, node.isPartial, node.knownStructuralUnitCost, depth === 0 ? 2 : 6)}</div>
           <div className="px-3 py-2 text-right tabular-nums text-slate-700">{node.level === 1 || node.lines.length > 0 ? '—' : node.costCategory === 'material' || node.costCategory === 'packaging' ? formatNumber(node.knownLineSubtotalCost, 2) : '—'}</div>
           <div className="px-3 py-2 text-right tabular-nums text-slate-700">{node.level === 1 || node.lines.length > 0 || node.costCategory !== 'mo' ? '—' : formatNumber(node.knownLineSubtotalCost, 2)}</div>
@@ -1255,7 +1255,8 @@ function BomPanel({
     mo: exportRows.reduce((total, row) => total + (row.subtotalMO ?? 0), 0),
     cif: exportRows.reduce((total, row) => total + (row.subtotalCIF ?? 0), 0),
   }), [exportRows])
-  const pricing = mcPct > 0 && mcPct < 100 && discountPct >= 0 && discountPct < 100
+  const pendingCategories = exportRows.filter(row => row.level > 1 && row.costCategory === 'pending').length
+  const pricing = pendingCategories === 0 && mcPct > 0 && mcPct < 100 && discountPct >= 0 && discountPct < 100
     ? evaluateSalesPricing(pricingFormulaConfig, { materialCost: categoryTotals.mp, expandedCost: categoryTotals.mp + categoryTotals.mo + categoryTotals.cif, mcPct: mcPct / 100, discountPct: discountPct / 100 })
     : null
 
@@ -1301,13 +1302,14 @@ function BomPanel({
           {costDuration ? <span className="ml-3 text-xs text-slate-500">Costos: {costDuration}</span> : null}
           {copyFeedback ? <span role="status" className="ml-3 text-xs font-medium text-emerald-700">{copyFeedback}</span> : null}
         </div>
+        {costsReady && pendingCategories > 0 ? <p className="border-b border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-800">Hay {pendingCategories} componentes de proceso pendientes de clasificación. Los totales por categoría están incompletos y el cálculo de precios está deshabilitado.</p> : null}
         {costsReady ? <div className="grid gap-3 border-b border-slate-200 bg-white p-4 sm:grid-cols-4 sm:px-6">
           {[['Total general', categoryTotals.mp + categoryTotals.mo + categoryTotals.cif], ['MP', categoryTotals.mp], ['MO', categoryTotals.mo], ['CIF', categoryTotals.cif]].map(([label, total]) => <div key={String(label)} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-1 text-lg font-bold tabular-nums text-slate-900">{formatNumber(Number(total), 2)}</p></div>)}
         </div> : null}
         {costsReady ? <div className="grid gap-3 border-b border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-[auto_auto_1fr] sm:items-end sm:px-6">
           <label className="grid gap-1 font-semibold text-slate-700">MC %<input type="number" min="0.01" max="99.99" step="0.01" value={mcPct} onChange={event => setMcPct(Number(event.target.value))} className="h-9 w-28 rounded border border-slate-300 bg-white px-2 font-normal" /></label>
           <label className="grid gap-1 font-semibold text-slate-700">Descuento %<input type="number" min="0" max="99.99" step="0.01" value={discountPct} onChange={event => setDiscountPct(Number(event.target.value))} className="h-9 w-28 rounded border border-slate-300 bg-white px-2 font-normal" /></label>
-          <div className="text-slate-700">{pricing ? <><span className="font-semibold">Pricing:</span> mínimo {formatNumber(pricing.minimumPrice, 2)} · máximo {formatNumber(pricing.maximumPrice, 2)} · PVP {formatNumber(pricing.pvp, 2)}</> : <span className="text-amber-700">MC debe ser mayor que 0 y ambos porcentajes menores que 100.</span>}</div>
+          <div className="text-slate-700">{pricing ? <><span className="font-semibold">Pricing:</span> mínimo {formatNumber(pricing.minimumPrice, 2)} · máximo {formatNumber(pricing.maximumPrice, 2)} · PVP {formatNumber(pricing.pvp, 2)}</> : <span className="text-amber-700">{pendingCategories > 0 ? 'Clasificación pendiente: no se puede calcular el precio.' : 'MC debe ser mayor que 0 y ambos porcentajes menores que 100.'}</span>}</div>
         </div> : null}
         <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 sm:px-6">
           {costsReady ? <>
@@ -1830,7 +1832,7 @@ export function ConsultaSapClient({ initialCode, initialItem, initialError }: Co
       level: row.level,
       itemCode: row.itemCode,
       itemName: row.itemName,
-      costCategory: row.level === 1 ? '' : row.costCategory === 'mo' ? 'Mano de obra' : row.costCategory === 'cif' ? 'CIF' : row.costCategory === 'packaging' ? 'Empaque' : 'Material',
+      costCategory: row.level === 1 ? '' : row.costCategory === 'pending' ? 'Pendiente' : row.costCategory === 'mo' ? 'Mano de obra' : row.costCategory === 'cif' ? 'CIF' : row.costCategory === 'packaging' ? 'Empaque' : 'Material',
       quantity: row.quantity,
       uom: row.inventoryUom ?? '',
       unitCost: row.unitCost,

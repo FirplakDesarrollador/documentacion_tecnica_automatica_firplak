@@ -7,6 +7,7 @@ const CATEGORY_LABELS = {
   packaging: 'Empaque',
   mo: 'Mano de obra',
   cif: 'CIF',
+  pending: 'Pendiente',
 } as const
 
 export type SapCostedBomEstimationExport = {

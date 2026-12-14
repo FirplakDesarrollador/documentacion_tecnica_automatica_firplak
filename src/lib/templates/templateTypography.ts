@@ -44,6 +44,11 @@ export const TEMPLATE_FONT_OPTIONS = [
         label: 'Titillium Web',
         cssStack: 'var(--font-titillium-web), ui-sans-serif, system-ui, sans-serif',
     },
+    {
+        value: 'jost',
+        label: 'Jost',
+        cssStack: 'var(--font-jost), ui-sans-serif, system-ui, sans-serif',
+    },
 ] as const
 
 export type TemplateFontFamily = (typeof TEMPLATE_FONT_OPTIONS)[number]['value']

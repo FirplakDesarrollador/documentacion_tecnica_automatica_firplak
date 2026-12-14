@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { buildEstimationBomWorkbook } from '@/lib/sales/estimationBomWorkbook'
 import { DEFAULT_SALES_PRICING_FORMULAS, evaluateSalesPricing, normalizeSalesPricingFormulaConfig, SALES_PRICING_FORMULAS_SETTING_KEY } from '@/lib/productDesign/salesPricingFormulas'
 import { getSapCostedBom } from '@/lib/sap/consultaCostedBom'
+import type { CostedBomNode } from '@/lib/sap/costedBom'
 import { convertSapCostedBomToEstimationExport } from '@/lib/sap/costedBomEstimationExport'
 import { dbQuery } from '@/lib/supabase'
 import { apiGuard } from '@/utils/auth/access'
@@ -13,6 +14,10 @@ export const maxDuration = 60
 
 function filenameItemCode(value: string): string {
   return value.trim().toUpperCase().replace(/[^A-Z0-9_-]/gu, '_') || 'SIN_CODIGO'
+}
+
+function hasPendingCategory(node: CostedBomNode): boolean {
+  return (node.level > 1 && node.costCategory === 'pending') || node.lines.some(hasPendingCategory)
 }
 
 export async function GET(
@@ -26,6 +31,7 @@ export async function GET(
     const { itemCode } = await paramsPromise
     const result = await getSapCostedBom(itemCode)
     if (!result) return NextResponse.json({ success: false, error: 'El artículo no tiene una LdM SAP.' }, { status: 404 })
+    if (hasPendingCategory(result.tree)) return NextResponse.json({ success: false, error: 'Hay componentes de proceso pendientes de clasificación.' }, { status: 409 })
 
     const exported = convertSapCostedBomToEstimationExport(result.tree)
     const settings = await dbQuery('SELECT value FROM public.app_settings WHERE key = $1 LIMIT 1', [SALES_PRICING_FORMULAS_SETTING_KEY])

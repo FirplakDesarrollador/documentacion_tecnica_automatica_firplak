@@ -1,6 +1,6 @@
 export const SAP_BOM_COST_CATEGORY_MAPPING_SETTING_KEY = 'sap_bom_cost_category_mapping'
 
-export const SAP_BOM_COST_CATEGORIES = ['material', 'packaging', 'mo', 'cif'] as const
+export const SAP_BOM_COST_CATEGORIES = ['material', 'packaging', 'mo', 'cif', 'pending'] as const
 
 export type SapBomCostCategory = (typeof SAP_BOM_COST_CATEGORIES)[number]
 
@@ -21,7 +21,16 @@ export type SapItemCostClassification = {
 export function resolveComponentCostCategory(
   componentCategory: unknown,
   parentCategory: SapBomCostCategory | null = null,
+  item?: { itemsGroupCode: string | null; itemName: string | null },
 ): SapBomCostCategory {
+  if (item?.itemsGroupCode === '181') {
+    const name = (item.itemName ?? '').normalize('NFD').replace(/[\u0300-\u036f]/gu, '').toUpperCase()
+    const isMo = /\bMANO\s+(?:DE\s+)?OBRA\b/u.test(name)
+    const isCif = /\bCIF\b/u.test(name)
+    if (isMo !== isCif) return isMo ? 'mo' : 'cif'
+    return 'pending'
+  }
+  if (componentCategory === 'process') return 'pending'
   if (componentCategory === 'material' || componentCategory === 'packaging'
     || componentCategory === 'mo' || componentCategory === 'cif') return componentCategory
   return parentCategory ?? 'material'

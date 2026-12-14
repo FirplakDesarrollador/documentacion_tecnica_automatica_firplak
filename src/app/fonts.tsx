@@ -1,5 +1,5 @@
 import localFont from 'next/font/local';
-import { Lato, Montserrat, Open_Sans, Poppins, Roboto, Titillium_Web } from 'next/font/google';
+import { Jost, Lato, Montserrat, Open_Sans, Poppins, Roboto, Titillium_Web } from 'next/font/google';
 
 export const acuminVariable = localFont({
   src: './fonts/Acumin-Variable-Concept.ttf',
@@ -13,6 +13,14 @@ export const titilliumWeb = Titillium_Web({
   subsets: ['latin'],
   weight: ['200', '300', '400', '600', '700', '900'],
   variable: '--font-titillium-web',
+  display: 'swap',
+  preload: false,
+});
+
+export const jost = Jost({
+  subsets: ['latin'],
+  style: ['normal', 'italic'],
+  variable: '--font-jost',
   display: 'swap',
   preload: false,
 });
