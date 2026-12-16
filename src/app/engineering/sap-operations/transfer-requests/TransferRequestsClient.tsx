@@ -605,6 +605,9 @@ export default function TransferRequestsClient() {
   const [historyFilters, setHistoryFilters] = useState({ query: '', date: '' })
   const [historyPage, setHistoryPage] = useState(1)
   const [historyTotal, setHistoryTotal] = useState(0)
+  const [preparingEdit, setPreparingEdit] = useState(false)
+  const detailRef = useRef<HTMLDivElement>(null)
+  const formRef = useRef<HTMLDivElement>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [selectedDetail, setSelectedDetail] = useState<RequestDetail | null>(null)
   const [detailLoadingEntry, setDetailLoadingEntry] = useState<number | null>(null)
@@ -998,12 +1001,15 @@ export default function TransferRequestsClient() {
 
   const loadDetail = useCallback(async (docEntry: number) => {
     setDetailLoadingEntry(docEntry)
+    setSelectedDetail(null)
     setDetailError(null)
     try {
       const result = await apiRequest<RequestDetail>(`/api/engineering/sap-operations/transfer-requests/${docEntry}`)
       setSelectedDetail(result)
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
     } catch (error) {
       setDetailError(error instanceof Error ? error.message : 'No fue posible releer el documento SAP.')
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
     } finally {
       setDetailLoadingEntry(null)
     }
@@ -1055,7 +1061,9 @@ export default function TransferRequestsClient() {
       setDetailError('La solicitud ya no está abierta en SAP y no se puede modificar.')
       return
     }
+    setPreparingEdit(true)
     const activeConfiguration = configuration ?? await loadConfiguration()
+    setPreparingEdit(false)
     if (!activeConfiguration) return
 
     const sourceWarehouseCode = selectedDetail.request.fromWarehouse
@@ -1092,7 +1100,7 @@ export default function TransferRequestsClient() {
       void requestAvailability(line.id, line.item.itemCode, sourceWarehouseCode, true)
       void requestPackagePattern(line.id, line.item.itemCode)
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }, [configuration, loadConfiguration, requestAvailability, requestPackagePattern, selectedDetail])
 
   const editingRequest = editingDocEntry !== null
@@ -1118,7 +1126,7 @@ export default function TransferRequestsClient() {
         <Button type="button" onClick={openNewRequest} className="bg-firplak-green text-white hover:bg-firplak-green/90"><Plus className="mr-2 h-4 w-4" />Crear solicitud de traslado nueva</Button>
       </header>
 
-      {newRequestOpen ? <Card>
+      {newRequestOpen ? <Card ref={formRef}>
         <CardHeader className="border-b border-slate-100">
           <CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-firplak-green" /> {editingRequest ? `Modificar solicitud #${editingDocEntry}` : 'Nueva solicitud'}</CardTitle>
           <CardDescription>{editingRequest ? 'Solo se puede modificar mientras SAP mantenga el documento abierto. Se volverá a validar antes de guardar.' : 'Los datos del socio, contacto, destino, serie y lista de precios están fijados para evitar errores operativos.'}</CardDescription>
@@ -1293,6 +1301,7 @@ export default function TransferRequestsClient() {
         <CardHeader className="border-b border-amber-100"><div className="flex items-start justify-between gap-3"><div><CardTitle className="text-amber-950">Nuevos artículos pendientes</CardTitle><CardDescription>Solo visible para administradores. La revisión no bloquea las solicitudes; SAP continúa siendo la fuente de verdad.</CardDescription></div><Button type="button" variant="outline" onClick={() => void loadCatalogReview()} disabled={catalogReviewLoading}>{catalogReviewLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Actualizar</Button></div></CardHeader>
         <CardContent className="space-y-3 pt-4">{catalogReviewError ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{catalogReviewError}</p> : null}{catalogReviewItems.length === 0 ? <p className="text-sm text-slate-600">No hay artículos pendientes de revisión.</p> : catalogReviewItems.map(item => <div key={item.itemCode} className="grid gap-3 rounded-lg border border-amber-200 bg-white p-3 md:grid-cols-[minmax(0,1fr)_auto]"><div><p className="font-semibold text-slate-800">{item.itemCode}</p><p className="text-sm text-slate-600">{item.itemName}</p><label className="mt-2 flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" checked={catalogReviewConfirmed[item.itemCode] === true} onChange={event => setCatalogReviewConfirmed(current => ({ ...current, [item.itemCode]: event.target.checked }))} className="mt-0.5 h-3.5 w-3.5 rounded accent-firplak-green" />Confirmo que revisé este registro contra SAP.</label></div><div className="flex flex-wrap items-center gap-2 md:justify-end"><Button type="button" size="sm" onClick={() => void reviewCatalogItem(item.itemCode, 'approved')} disabled={!catalogReviewConfirmed[item.itemCode] || catalogReviewAction === item.itemCode} className="bg-firplak-green text-white hover:bg-firplak-green/90">{catalogReviewAction === item.itemCode ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}Aprobar</Button><Button type="button" size="sm" variant="outline" onClick={() => void reviewCatalogItem(item.itemCode, 'rejected')} disabled={!catalogReviewConfirmed[item.itemCode] || catalogReviewAction === item.itemCode} className="border-red-200 text-red-700">Rechazar</Button></div></div>)}</CardContent>
       </Card> : null}
+      <div ref={detailRef} className="scroll-mt-4">
       {detailError ? <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><AlertCircle className="h-4 w-4" />{detailError}</div> : null}
       {selectedDetail ? (
         <Card className="border-firplak-green/20">
@@ -1300,7 +1309,7 @@ export default function TransferRequestsClient() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div><CardTitle>Detalle verificado desde SAP {selectedDetail.request.docNum ? `#${selectedDetail.request.docNum}` : ''}</CardTitle><CardDescription>Leído nuevamente desde SAP antes de mostrarlo.</CardDescription></div>
               <div className="flex flex-wrap gap-2">
-                {isEditableDocumentStatus(selectedDetail.request.documentStatus) ? <Button type="button" variant="outline" onClick={() => void startEditingRequest()} className="border-firplak-green text-firplak-green hover:bg-firplak-green/5"><Pencil className="mr-2 h-4 w-4" />Modificar solicitud</Button> : <span className="self-center text-xs text-slate-500">SAP ya no permite modificar esta solicitud.</span>}
+                {isEditableDocumentStatus(selectedDetail.request.documentStatus) ? <Button type="button" variant="outline" onClick={() => void startEditingRequest()} disabled={preparingEdit} className="border-firplak-green text-firplak-green hover:bg-firplak-green/5">{preparingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Pencil className="mr-2 h-4 w-4" />}{preparingEdit ? 'Consultando en SAP...' : 'Modificar solicitud'}</Button> : <span className="self-center text-xs text-slate-500">SAP ya no permite modificar esta solicitud.</span>}
                 <Button type="button" onClick={printTransferRequest} className="bg-slate-900 text-white hover:bg-slate-800"><Printer className="mr-2 h-4 w-4" />Imprimir comprobante</Button>
               </div>
             </div>
@@ -1325,6 +1334,7 @@ export default function TransferRequestsClient() {
           </CardContent>
         </Card>
       ) : null}
+      </div>
       {selectedDetail ? (
         <section data-transfer-print-sheet className="hidden" aria-hidden="true">
           <div className="transfer-print-sheet">
