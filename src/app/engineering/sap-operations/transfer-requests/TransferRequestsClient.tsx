@@ -598,7 +598,13 @@ export default function TransferRequestsClient() {
   const [formError, setFormError] = useState<string | null>(null)
   const [idempotencyKey, setIdempotencyKey] = useState(createClientId)
   const [operations, setOperations] = useState<OperationSummary[]>([])
-  const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historySearched, setHistorySearched] = useState(false)
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [historyDate, setHistoryDate] = useState('')
+  const [historyFilters, setHistoryFilters] = useState({ query: '', date: '' })
+  const [historyPage, setHistoryPage] = useState(1)
+  const [historyTotal, setHistoryTotal] = useState(0)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [selectedDetail, setSelectedDetail] = useState<RequestDetail | null>(null)
   const [detailLoadingEntry, setDetailLoadingEntry] = useState<number | null>(null)
@@ -613,18 +619,20 @@ export default function TransferRequestsClient() {
   const [catalogReviewAction, setCatalogReviewAction] = useState<string | null>(null)
   const [catalogReviewConfirmed, setCatalogReviewConfirmed] = useState<Record<string, boolean>>({})
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (page = historyPage, filters = historyFilters) => {
     setHistoryLoading(true)
+    setHistorySearched(true)
     setHistoryError(null)
     try {
-      const result = await apiRequest<{ operations: OperationSummary[] }>('/api/engineering/sap-operations/transfer-requests/history')
+      const params = new URLSearchParams({ page: String(page), q: filters.query, date: filters.date })
+      const result = await apiRequest<{ operations: OperationSummary[]; total: number; page: number }>(`/api/engineering/sap-operations/transfer-requests/history?${params}`)
       setOperations(result.operations)
+      setHistoryTotal(result.total)
+      setHistoryPage(result.page)
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : 'No fue posible cargar el historial.')
-    } finally {
-      setHistoryLoading(false)
-    }
-  }, [])
+    } finally { setHistoryLoading(false) }
+  }, [historyPage, historyFilters])
 
   const loadConfiguration = useCallback(async () => {
     setConfigurationError(null)
@@ -637,10 +645,6 @@ export default function TransferRequestsClient() {
       return null
     }
   }, [])
-
-  useEffect(() => {
-    void loadHistory()
-  }, [loadHistory])
 
   const loadCatalogReview = useCallback(async () => {
     setCatalogReviewLoading(true)
@@ -1235,20 +1239,32 @@ export default function TransferRequestsClient() {
 
       <Card>
         <CardHeader className="border-b border-slate-100">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle>Historial de Operaciones SAP</CardTitle><CardDescription>Incluye creaciones y modificaciones realizadas desde esta aplicación, con su auditoría y verificación.</CardDescription></div><Button type="button" variant="outline" onClick={() => void loadHistory()} disabled={historyLoading} className="border-slate-200"><RefreshCw className={`mr-2 h-4 w-4 ${historyLoading ? 'animate-spin' : ''}`} />Actualizar</Button></div>
+          <CardTitle>Historial de Operaciones SAP</CardTitle>
+          <CardDescription>Busca por número, nombre, correo, responsable, comentario o fecha. Deja los filtros vacíos para ver todo.</CardDescription>
+          <form className="grid gap-3 pt-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]" onSubmit={event => { event.preventDefault(); const filters = { query: historyQuery, date: historyDate }; setHistoryFilters(filters); void loadHistory(1, filters) }}>
+            <Input aria-label="Buscar por número, nombre o responsable" placeholder="Número, nombre, correo o comentario" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} />
+            <Input aria-label="Fecha de solicitud" type="date" value={historyDate} onChange={event => setHistoryDate(event.target.value)} />
+            <Button type="submit" disabled={historyLoading}><Search className="mr-2 h-4 w-4" />Buscar</Button>
+          </form>
         </CardHeader>
-        <CardContent className="pt-0">
-          {historyError ? <div className="mt-5 flex items-center gap-2 text-sm text-red-700"><AlertCircle className="h-4 w-4" />{historyError}</div> : null}
-          {historyLoading ? <div className="flex items-center gap-2 py-8 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Cargando historial...</div> : null}
-          {!historyLoading && !historyError ? (
-            <Table>
-              <TableHeader><TableRow><TableHead>Documento SAP</TableHead><TableHead>Estado</TableHead><TableHead>Hecha por</TableHead><TableHead>Responsable</TableHead><TableHead>Bodegas</TableHead><TableHead>Comentario</TableHead><TableHead className="text-right">Acciones</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {operations.length === 0 ? <TableRow><TableCell colSpan={7} className="h-24 text-center text-slate-500">Aún no hay solicitudes creadas desde la aplicación.</TableCell></TableRow> : null}
-                {operations.map(operation => { const responsible = responsibleFromOperation(operation); return <TableRow key={operation.id}><TableCell><div className="font-semibold text-slate-800">{operation.sapDocNum ? `#${operation.sapDocNum}` : 'Pendiente de número'}</div><div className="text-xs text-slate-400">{formatDate(operation.createdAt)}</div></TableCell><TableCell><Badge variant={statusVariant(operation.operationStatus)}>{statusLabel(operation.operationStatus)}</Badge><div className="mt-1 text-xs text-slate-500">{operationTypeLabel(operation)}</div>{operation.errorMessage ? <div className="mt-1 max-w-48 truncate text-xs text-red-600" title={operation.errorMessage}>{operation.errorMessage}</div> : null}</TableCell><TableCell><div className="text-sm text-slate-700">{operation.actorEmail || 'No disponible'}</div><div className="text-xs text-slate-400">{operation.actorRole || 'Sin rol'}</div></TableCell><TableCell><div className="text-sm text-slate-700">{responsible?.email || 'No registrado'}</div><div className="text-xs text-slate-400">{responsible?.role || 'Sin rol'}</div></TableCell><TableCell className="text-sm">{operation.sourceWarehouse || '-'} <span className="text-slate-400">→</span> {operation.destinationWarehouse || '-'}</TableCell><TableCell className="max-w-64 truncate" title={operation.businessComment || ''}>{operation.businessComment || '-'}</TableCell><TableCell className="text-right">{operation.sapDocEntry ? <Button type="button" size="sm" variant="outline" onClick={() => void loadDetail(operation.sapDocEntry!)} disabled={detailLoadingEntry === operation.sapDocEntry} className="border-slate-200">{detailLoadingEntry === operation.sapDocEntry ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <FileSearch className="mr-1.5 h-3.5 w-3.5" />}Ver detalle</Button> : <span className="text-xs text-slate-400">Sin DocEntry</span>}</TableCell></TableRow>})}
-              </TableBody>
-            </Table>
-          ) : null}
+        <CardContent className="space-y-3 pt-4">
+          {historyError ? <div role="alert" className="text-sm text-red-700">{historyError}</div> : null}
+          {historyLoading ? <div role="status" className="flex items-center gap-2 py-6 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Buscando solicitudes...</div> : null}
+          {!historySearched ? <p className="py-5 text-sm text-slate-500">Selecciona Buscar para consultar el historial.</p> : null}
+          {historySearched && !historyLoading && !historyError ? <>
+            <p className="text-sm text-slate-600">{historyTotal} resultados · página {historyPage} de {Math.max(1, Math.ceil(historyTotal / 20))}</p>
+            {operations.length === 0 ? <p className="py-5 text-sm text-slate-500">No se encontraron solicitudes.</p> : null}
+            <div className="space-y-2">{operations.map(operation => { const responsible = responsibleFromOperation(operation); return <article key={operation.id} className="grid min-w-0 gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_auto] xl:items-center">
+              <div><span className="block text-xs text-slate-500">Documento SAP</span><strong>{operation.sapDocNum ? `#${operation.sapDocNum}` : 'Pendiente'}</strong><div className="text-xs text-slate-500">{formatDate(operation.createdAt)}</div></div>
+              <div><span className="block text-xs text-slate-500">Estado</span><Badge variant={statusVariant(operation.operationStatus)}>{statusLabel(operation.operationStatus)}</Badge><div className="text-xs text-slate-500">{operationTypeLabel(operation)}</div>{operation.errorMessage ? <div className="break-words text-xs text-red-600">{operation.errorMessage}</div> : null}</div>
+              <div className="min-w-0 break-all text-sm"><span className="block text-xs text-slate-500">Hecha por</span>{operation.actorEmail || 'No disponible'}</div>
+              <div className="min-w-0 break-all text-sm"><span className="block text-xs text-slate-500">Responsable</span>{responsible?.email || 'No registrado'}</div>
+              <div className="text-sm"><span className="block text-xs text-slate-500">Bodegas</span>{operation.sourceWarehouse || '-'} → {operation.destinationWarehouse || '-'}</div>
+              <div className="min-w-0 break-words text-sm"><span className="block text-xs text-slate-500">Comentario</span>{operation.businessComment || '-'}</div>
+              <div>{operation.sapDocEntry ? <Button type="button" size="sm" variant="outline" onClick={() => void loadDetail(operation.sapDocEntry!)} disabled={detailLoadingEntry !== null}>{detailLoadingEntry === operation.sapDocEntry ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <FileSearch className="mr-1.5 h-4 w-4" />}{detailLoadingEntry === operation.sapDocEntry ? 'Consultando en SAP...' : 'Ver detalle'}</Button> : <span className="text-xs text-slate-500">Sin DocEntry</span>}</div>
+            </article> })}</div>
+            {historyTotal > 20 ? <nav aria-label="Páginas del historial" className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" disabled={historyPage <= 1} onClick={() => void loadHistory(historyPage - 1)}>Anterior</Button><span className="text-sm">Página {historyPage} de {Math.ceil(historyTotal / 20)}</span><Button variant="outline" size="sm" disabled={historyPage >= Math.ceil(historyTotal / 20)} onClick={() => void loadHistory(historyPage + 1)}>Siguiente</Button></nav> : null}
+          </> : null}
         </CardContent>
       </Card>
 
