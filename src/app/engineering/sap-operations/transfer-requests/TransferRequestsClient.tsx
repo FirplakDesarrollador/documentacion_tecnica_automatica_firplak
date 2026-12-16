@@ -611,6 +611,7 @@ export default function TransferRequestsClient() {
   const [detailError, setDetailError] = useState<string | null>(null)
   const [bomPreview, setBomPreview] = useState<BomPreview | null>(null)
   const [bomPreviewLoading, setBomPreviewLoading] = useState(false)
+  const bomPreviewRef = useRef<HTMLDivElement>(null)
   const [bomPreviewError, setBomPreviewError] = useState<string | null>(null)
   const [bomConfirmed, setBomConfirmed] = useState(false)
   const [catalogReviewItems, setCatalogReviewItems] = useState<CatalogReviewItem[] | null>(null)
@@ -833,6 +834,12 @@ export default function TransferRequestsClient() {
       setSearching(false)
     }
   }, [searchTerm])
+
+  useEffect(() => {
+    if (bomPreviewLoading) {
+      bomPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [bomPreviewLoading])
 
   const loadBomPreview = useCallback(async (lineId: string, itemCode: string, quantity: number, visitedItemCodes: string[] = [], previewIndex: number | null = null) => {
     setBomPreviewLoading(true)
@@ -1196,6 +1203,20 @@ export default function TransferRequestsClient() {
                 </Table>
               </div>
               </section>
+
+      {bomPreview || bomPreviewLoading || bomPreviewError ? <Card ref={bomPreviewRef} className="scroll-mt-4 border-sky-200 bg-sky-50/40">
+        <CardHeader className="border-b border-sky-100"><div className="flex items-start justify-between gap-3"><div><CardTitle className="text-sky-950">Preview de explosión BOM</CardTitle><CardDescription>El padre será reemplazado por sus hijos en la misma posición. La información se releerá antes de guardar en SAP.</CardDescription></div><Button type="button" variant="ghost" onClick={() => { setBomPreview(null); setBomPreviewError(null); setBomConfirmed(false) }} className="text-slate-600">Cerrar</Button></div></CardHeader>
+        <CardContent className="space-y-4 pt-4">
+          {bomPreviewLoading ? <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-sky-900"><Loader2 className="h-4 w-4 animate-spin" />Consultando la LdM y disponibilidad de los hijos...</div> : null}
+          {bomPreviewError ? <div role="alert" className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"><AlertCircle className="h-4 w-4" />{bomPreviewError}</div> : null}
+          {bomPreview ? <>
+            <p className="text-sm font-semibold text-slate-800">{bomPreview.parentItemCode} · cantidad padre: {formatNumber(bomPreview.parentQuantity)}</p>
+            <div className="overflow-x-auto rounded-lg border border-sky-200 bg-white"><Table><TableHeader><TableRow><TableHead>Hijo</TableHead><TableHead>Cantidad</TableHead><TableHead>Unidad</TableHead><TableHead>Stock</TableHead><TableHead>ATP</TableHead><TableHead>Estado</TableHead><TableHead /></TableRow></TableHeader><TableBody>{bomPreview.lines.map((child, index) => { const noStock = child.availability.inventoryQuantity <= 0; const lowAtp = child.quantity > child.availability.availableQuantity; return <TableRow key={`${child.itemCode}-${index}`}><TableCell><div className="font-semibold">{child.itemCode}</div><div className="text-xs text-slate-500">{child.itemName}</div></TableCell><TableCell>{formatNumber(child.quantity)}{child.rounded ? <div className="text-[11px] font-medium text-amber-700">Redondeada a 2 decimales</div> : null}</TableCell><TableCell>{child.inventoryUom || '-'}</TableCell><TableCell>{formatNumber(child.availability.inventoryQuantity)}</TableCell><TableCell>{formatNumber(child.availability.availableQuantity)}</TableCell><TableCell><label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!noStock} disabled className="h-3.5 w-3.5 rounded accent-firplak-green" />Con stock</label>{noStock ? <Badge variant="destructive">Línea bloqueada</Badge> : lowAtp ? <Badge variant="outline" className="border-amber-300 text-amber-800">Requiere override</Badge> : <Badge variant="secondary">Disponible</Badge>}</TableCell><TableCell>{child.hasBom ? <Button type="button" size="sm" variant="ghost" onClick={() => void loadBomPreview(bomPreview.lineId, child.itemCode, child.quantity, child.explodedFromPath.slice(0, -1), index)} disabled={bomPreviewLoading} className="text-sky-700">Estallar este componente</Button> : null}</TableCell></TableRow> })}</TableBody></Table></div>
+            <label className="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" checked={bomConfirmed} onChange={event => setBomConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 rounded accent-firplak-green" /><span>Confirmo reemplazar el padre por estas líneas, conservando también los hijos sin stock como líneas bloqueadas.</span></label>
+            <Button type="button" onClick={confirmBomExplosion} disabled={!bomConfirmed || bomPreviewLoading || bomPreview.lines.length === 0} className="bg-firplak-green text-white hover:bg-firplak-green/90">Confirmar explosión BOM</Button>
+          </> : null}
+        </CardContent>
+      </Card> : null}
               </> : null}
 
               {hasReadyTransferLine ? <section className="grid gap-4 md:grid-cols-2">
@@ -1268,19 +1289,6 @@ export default function TransferRequestsClient() {
         </CardContent>
       </Card>
 
-      {bomPreview || bomPreviewLoading || bomPreviewError ? <Card className="border-sky-200 bg-sky-50/40">
-        <CardHeader className="border-b border-sky-100"><div className="flex items-start justify-between gap-3"><div><CardTitle className="text-sky-950">Preview de explosión BOM</CardTitle><CardDescription>El padre será reemplazado por sus hijos en la misma posición. La información se releerá antes de guardar en SAP.</CardDescription></div><Button type="button" variant="ghost" onClick={() => { setBomPreview(null); setBomPreviewError(null); setBomConfirmed(false) }} className="text-slate-600">Cerrar</Button></div></CardHeader>
-        <CardContent className="space-y-4 pt-4">
-          {bomPreviewLoading ? <div className="flex items-center gap-2 text-sm text-sky-900"><Loader2 className="h-4 w-4 animate-spin" />Consultando la LdM y disponibilidad de los hijos...</div> : null}
-          {bomPreviewError ? <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"><AlertCircle className="h-4 w-4" />{bomPreviewError}</div> : null}
-          {bomPreview ? <>
-            <p className="text-sm font-semibold text-slate-800">{bomPreview.parentItemCode} · cantidad padre: {formatNumber(bomPreview.parentQuantity)}</p>
-            <div className="overflow-x-auto rounded-lg border border-sky-200 bg-white"><Table><TableHeader><TableRow><TableHead>Hijo</TableHead><TableHead>Cantidad</TableHead><TableHead>Unidad</TableHead><TableHead>Stock</TableHead><TableHead>ATP</TableHead><TableHead>Estado</TableHead><TableHead /></TableRow></TableHeader><TableBody>{bomPreview.lines.map((child, index) => { const noStock = child.availability.inventoryQuantity <= 0; const lowAtp = child.quantity > child.availability.availableQuantity; return <TableRow key={`${child.itemCode}-${index}`}><TableCell><div className="font-semibold">{child.itemCode}</div><div className="text-xs text-slate-500">{child.itemName}</div></TableCell><TableCell>{formatNumber(child.quantity)}{child.rounded ? <div className="text-[11px] font-medium text-amber-700">Redondeada a 2 decimales</div> : null}</TableCell><TableCell>{child.inventoryUom || '-'}</TableCell><TableCell>{formatNumber(child.availability.inventoryQuantity)}</TableCell><TableCell>{formatNumber(child.availability.availableQuantity)}</TableCell><TableCell><label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!noStock} disabled className="h-3.5 w-3.5 rounded accent-firplak-green" />Con stock</label>{noStock ? <Badge variant="destructive">Línea bloqueada</Badge> : lowAtp ? <Badge variant="outline" className="border-amber-300 text-amber-800">Requiere override</Badge> : <Badge variant="secondary">Disponible</Badge>}</TableCell><TableCell>{child.hasBom ? <Button type="button" size="sm" variant="ghost" onClick={() => void loadBomPreview(bomPreview.lineId, child.itemCode, child.quantity, child.explodedFromPath.slice(0, -1), index)} disabled={bomPreviewLoading} className="text-sky-700">Estallar este componente</Button> : null}</TableCell></TableRow> })}</TableBody></Table></div>
-            <label className="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" checked={bomConfirmed} onChange={event => setBomConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 rounded accent-firplak-green" /><span>Confirmo reemplazar el padre por estas líneas, conservando también los hijos sin stock como líneas bloqueadas.</span></label>
-            <Button type="button" onClick={confirmBomExplosion} disabled={!bomConfirmed || bomPreviewLoading || bomPreview.lines.length === 0} className="bg-firplak-green text-white hover:bg-firplak-green/90">Confirmar explosión BOM</Button>
-          </> : null}
-        </CardContent>
-      </Card> : null}
       {catalogReviewItems ? <Card className="border-amber-200 bg-amber-50/30">
         <CardHeader className="border-b border-amber-100"><div className="flex items-start justify-between gap-3"><div><CardTitle className="text-amber-950">Nuevos artículos pendientes</CardTitle><CardDescription>Solo visible para administradores. La revisión no bloquea las solicitudes; SAP continúa siendo la fuente de verdad.</CardDescription></div><Button type="button" variant="outline" onClick={() => void loadCatalogReview()} disabled={catalogReviewLoading}>{catalogReviewLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Actualizar</Button></div></CardHeader>
         <CardContent className="space-y-3 pt-4">{catalogReviewError ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{catalogReviewError}</p> : null}{catalogReviewItems.length === 0 ? <p className="text-sm text-slate-600">No hay artículos pendientes de revisión.</p> : catalogReviewItems.map(item => <div key={item.itemCode} className="grid gap-3 rounded-lg border border-amber-200 bg-white p-3 md:grid-cols-[minmax(0,1fr)_auto]"><div><p className="font-semibold text-slate-800">{item.itemCode}</p><p className="text-sm text-slate-600">{item.itemName}</p><label className="mt-2 flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" checked={catalogReviewConfirmed[item.itemCode] === true} onChange={event => setCatalogReviewConfirmed(current => ({ ...current, [item.itemCode]: event.target.checked }))} className="mt-0.5 h-3.5 w-3.5 rounded accent-firplak-green" />Confirmo que revisé este registro contra SAP.</label></div><div className="flex flex-wrap items-center gap-2 md:justify-end"><Button type="button" size="sm" onClick={() => void reviewCatalogItem(item.itemCode, 'approved')} disabled={!catalogReviewConfirmed[item.itemCode] || catalogReviewAction === item.itemCode} className="bg-firplak-green text-white hover:bg-firplak-green/90">{catalogReviewAction === item.itemCode ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}Aprobar</Button><Button type="button" size="sm" variant="outline" onClick={() => void reviewCatalogItem(item.itemCode, 'rejected')} disabled={!catalogReviewConfirmed[item.itemCode] || catalogReviewAction === item.itemCode} className="border-red-200 text-red-700">Rechazar</Button></div></div>)}</CardContent>
