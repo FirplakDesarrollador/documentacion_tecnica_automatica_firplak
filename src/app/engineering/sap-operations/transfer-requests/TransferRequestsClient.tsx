@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Download,
   RefreshCw,
   Search,
   Trash2,
@@ -605,6 +606,7 @@ export default function TransferRequestsClient() {
   const [historyFilters, setHistoryFilters] = useState({ query: '', date: '' })
   const [historyPage, setHistoryPage] = useState(1)
   const [historyTotal, setHistoryTotal] = useState(0)
+  const [downloading, setDownloading] = useState(false)
   const [preparingEdit, setPreparingEdit] = useState(false)
   const detailRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLDivElement>(null)
@@ -1110,8 +1112,32 @@ export default function TransferRequestsClient() {
     : 0
 
   const printTransferRequest = useCallback(() => {
+    if (!selectedDetail) return
+    const oldTitle = document.title
+    const date = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }).replaceAll('-', '')
+    document.title = `Solicitud de traslado_${date}_${selectedDetail.request.docNum ?? selectedDetail.request.docEntry}`
     window.print()
-  }, [])
+    document.title = oldTitle
+  }, [selectedDetail])
+
+  const downloadTransferRequest = useCallback(async () => {
+    if (!selectedDetail) return
+    setDownloading(true)
+    setDetailError(null)
+    try {
+      const response = await fetch('/api/engineering/sap-operations/transfer-requests/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(selectedDetail) })
+      if (!response.ok) throw new Error('No fue posible generar el PDF de la solicitud.')
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      const date = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }).replaceAll('-', '')
+      link.download = `Solicitud de traslado_${date}_${selectedDetail.request.docNum ?? selectedDetail.request.docEntry}.pdf`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setDetailError(error instanceof Error ? error.message : 'No fue posible descargar la solicitud.')
+    } finally { setDownloading(false) }
+  }, [selectedDetail])
 
   return (
     <div className="space-y-8 pb-8">
@@ -1310,7 +1336,7 @@ export default function TransferRequestsClient() {
               <div><CardTitle>Detalle verificado desde SAP {selectedDetail.request.docNum ? `#${selectedDetail.request.docNum}` : ''}</CardTitle><CardDescription>Leído nuevamente desde SAP antes de mostrarlo.</CardDescription></div>
               <div className="flex flex-wrap gap-2">
                 {isEditableDocumentStatus(selectedDetail.request.documentStatus) ? <Button type="button" variant="outline" onClick={() => void startEditingRequest()} disabled={preparingEdit} className="border-firplak-green text-firplak-green hover:bg-firplak-green/5">{preparingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Pencil className="mr-2 h-4 w-4" />}{preparingEdit ? 'Consultando en SAP...' : 'Modificar solicitud'}</Button> : <span className="self-center text-xs text-slate-500">SAP ya no permite modificar esta solicitud.</span>}
-                <Button type="button" onClick={printTransferRequest} className="bg-slate-900 text-white hover:bg-slate-800"><Printer className="mr-2 h-4 w-4" />Imprimir comprobante</Button>
+                <Button type="button" onClick={() => void downloadTransferRequest()} disabled={downloading} className="bg-slate-900 text-white hover:bg-slate-800">{downloading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}Descargar solicitud</Button><Button type="button" variant="outline" onClick={printTransferRequest}><Printer className="mr-2 h-4 w-4" />Imprimir</Button>
               </div>
             </div>
           </CardHeader>
