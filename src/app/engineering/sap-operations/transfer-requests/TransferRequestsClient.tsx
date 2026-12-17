@@ -22,7 +22,8 @@ import {
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -188,16 +189,6 @@ type ValidationIssue = {
   requestedQuantity?: number
 }
 
-type ValidationResult = {
-  valid: boolean
-  checkedAt: string
-  issues: ValidationIssue[]
-  lines: Array<{
-    lineIndex: number
-    availability: ItemAvailability['availability']
-  }>
-}
-
 type OperationSummary = {
   id: string
   operationType: 'inventory_transfer_request_create' | 'inventory_transfer_request_update'
@@ -216,6 +207,7 @@ type OperationSummary = {
 }
 
 type ResponsibleSnapshot = {
+  id: string | null
   email: string
   role: string | null
 }
@@ -504,7 +496,11 @@ function responsibleFromOperation(operation: OperationSummary): ResponsibleSnaps
   const responsible = candidate as Record<string, unknown>
   const email = typeof responsible.email === 'string' ? responsible.email.trim() : ''
   if (!email) return null
-  return { email, role: typeof responsible.role === 'string' ? responsible.role : null }
+  return {
+    id: typeof responsible.id === 'string' ? responsible.id : null,
+    email,
+    role: typeof responsible.role === 'string' ? responsible.role : null,
+  }
 }
 
 function sheetDataFromDetail({ operation, request }: RequestDetail): TransferRequestSheetData {
@@ -525,6 +521,30 @@ function sheetDataFromDetail({ operation, request }: RequestDetail): TransferReq
       transferType: line.transferType,
     })),
   }
+}
+
+type DraftContent = {
+  sourceWarehouseCode: string
+  destinationWarehouseCode: string
+  businessComment: string
+  responsibleMode: ResponsibleMode
+  responsibleUserId: string
+  lines: DraftLine[]
+}
+
+/** Resume solo lo que escribe la persona, para saber si hay cambios sin guardar. */
+function draftSignature(draft: DraftContent): string {
+  return JSON.stringify({
+    ...draft,
+    lines: draft.lines.map(line => [
+      line.item?.itemCode ?? '',
+      line.quantity,
+      line.transferType,
+      line.batchQuantities,
+      line.selectedSerials,
+      line.allowZeroAvailable,
+    ]),
+  })
 }
 
 function getLineClientError(line: DraftLine): string | null {
@@ -583,18 +603,35 @@ function serializeDraft(sourceWarehouseCode: string, destinationWarehouseCode: s
   }
 }
 
+type ResponsibleMode = '' | 'creator' | 'other'
+type HistoryFilters = { query: string; date: string }
+type DraftReplacement = 'new' | 'edit' | 'cancel'
+
+const EMPTY_HISTORY_FILTERS: HistoryFilters = { query: '', date: '' }
+const EMPTY_DRAFT_SIGNATURE = draftSignature({
+  sourceWarehouseCode: '',
+  destinationWarehouseCode: '',
+  businessComment: '',
+  responsibleMode: '',
+  responsibleUserId: '',
+  lines: [],
+})
+
 export default function TransferRequestsClient() {
   const [configuration, setConfiguration] = useState<FormConfiguration | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [configurationError, setConfigurationError] = useState<string | null>(null)
   const [newRequestOpen, setNewRequestOpen] = useState(false)
   const [editingDocEntry, setEditingDocEntry] = useState<number | null>(null)
+  const [editingDocNum, setEditingDocNum] = useState<number | null>(null)
+  const [savedDraftSignature, setSavedDraftSignature] = useState(EMPTY_DRAFT_SIGNATURE)
+  const [pendingReplacement, setPendingReplacement] = useState<DraftReplacement | null>(null)
   const [sourceWarehouseCode, setSourceWarehouseCode] = useState('')
   const [destinationWarehouseCode, setDestinationWarehouseCode] = useState('')
   const [sourceWarehouseSearch, setSourceWarehouseSearch] = useState('')
   const [destinationWarehouseSearch, setDestinationWarehouseSearch] = useState('')
   const [businessComment, setBusinessComment] = useState('')
-  const [responsibleMode, setResponsibleMode] = useState<'' | 'creator' | 'other'>('')
+  const [responsibleMode, setResponsibleMode] = useState<ResponsibleMode>('')
   const [responsibleUserId, setResponsibleUserId] = useState('')
   const [lines, setLines] = useState<DraftLine[]>([])
   const [editingLineId, setEditingLineId] = useState<string | null>(null)
@@ -603,18 +640,17 @@ export default function TransferRequestsClient() {
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const itemSearchInputRef = useRef<HTMLInputElement>(null)
-  const [validation, setValidation] = useState<ValidationResult | null>(null)
-  const [validating, setValidating] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [creating, setCreating] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [formIssues, setFormIssues] = useState<ValidationIssue[]>([])
+  const [successNotice, setSuccessNotice] = useState<string | null>(null)
   const [idempotencyKey, setIdempotencyKey] = useState(createClientId)
   const [operations, setOperations] = useState<OperationSummary[]>([])
-  const [historyLoading, setHistoryLoading] = useState(false)
-  const [historySearched, setHistorySearched] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(true)
   const [historyQuery, setHistoryQuery] = useState('')
   const [historyDate, setHistoryDate] = useState('')
-  const [historyFilters, setHistoryFilters] = useState({ query: '', date: '' })
+  const [historyFilters, setHistoryFilters] = useState(EMPTY_HISTORY_FILTERS)
   const [historyPage, setHistoryPage] = useState(1)
   const [historyTotal, setHistoryTotal] = useState(0)
   const [downloading, setDownloading] = useState(false)
@@ -636,9 +672,9 @@ export default function TransferRequestsClient() {
   const [catalogReviewAction, setCatalogReviewAction] = useState<string | null>(null)
   const [catalogReviewConfirmed, setCatalogReviewConfirmed] = useState<Record<string, boolean>>({})
 
-  const loadHistory = useCallback(async (page = historyPage, filters = historyFilters) => {
+  const loadHistory = useCallback(async (page: number, filters: HistoryFilters) => {
     setHistoryLoading(true)
-    setHistorySearched(true)
+    setHistoryFilters(filters)
     setHistoryError(null)
     try {
       const params = new URLSearchParams({ page: String(page), q: filters.query, date: filters.date })
@@ -649,7 +685,17 @@ export default function TransferRequestsClient() {
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : 'No fue posible cargar el historial.')
     } finally { setHistoryLoading(false) }
-  }, [historyPage, historyFilters])
+  }, [])
+
+  useEffect(() => {
+    void loadHistory(1, EMPTY_HISTORY_FILTERS)
+  }, [loadHistory])
+
+  const clearHistoryFilters = useCallback(() => {
+    setHistoryQuery('')
+    setHistoryDate('')
+    void loadHistory(1, EMPTY_HISTORY_FILTERS)
+  }, [loadHistory])
 
   const loadConfiguration = useCallback(async () => {
     setConfigurationError(null)
@@ -729,16 +775,16 @@ export default function TransferRequestsClient() {
     return clientLineErrors.find(Boolean) ?? null
   }, [businessComment, clientLineErrors, destinationWarehouseCode, lines.length, responsibleMode, responsibleUserId, sourceWarehouseCode])
 
-  const invalidateValidation = useCallback(() => {
-    setValidation(null)
+  const resetConfirmation = useCallback(() => {
     setConfirmed(false)
     setFormError(null)
+    setFormIssues([])
   }, [])
 
   const updateLine = useCallback((lineId: string, update: Partial<DraftLine>) => {
     setLines(current => current.map(line => line.id === lineId ? { ...line, ...update } : line))
-    invalidateValidation()
-  }, [invalidateValidation])
+    resetConfirmation()
+  }, [resetConfirmation])
 
   const requestAvailability = useCallback(async (
     lineId: string,
@@ -792,7 +838,7 @@ export default function TransferRequestsClient() {
               ...line,
               packagePattern: null,
               packagePatternLoading: false,
-              packagePatternError: error instanceof Error ? error.message : 'No fue posible analizar el patrÃ³n de traslado.',
+              packagePatternError: error instanceof Error ? error.message : 'No fue posible analizar el patrón de traslado.',
             }
           : line
       )))
@@ -809,8 +855,8 @@ export default function TransferRequestsClient() {
     } else {
       setDestinationWarehouseCode(warehouseCode)
     }
-    invalidateValidation()
-  }, [invalidateValidation, lines, requestAvailability])
+    resetConfirmation()
+  }, [resetConfirmation, lines, requestAvailability])
 
   const chooseSuggestedSourceWarehouse = useCallback((lineId: string, warehouseCode: string) => {
     const selectedLine = lines.find(line => line.id === lineId)
@@ -922,7 +968,7 @@ export default function TransferRequestsClient() {
       updateLine(editingLineId, itemUpdate)
     } else {
       setLines(current => [...current, { ...createDraftLine(), ...itemUpdate, id: lineId }])
-      invalidateValidation()
+      resetConfirmation()
     }
     setSearchResults([])
     setSearchTerm('')
@@ -930,31 +976,11 @@ export default function TransferRequestsClient() {
     setEditingLineId(null)
     void requestAvailability(lineId, item.itemCode, sourceWarehouseCode)
     void requestPackagePattern(lineId, item.itemCode)
-  }, [editingLineId, invalidateValidation, requestAvailability, requestPackagePattern, sourceWarehouseCode, updateLine])
-
-  const validateRequest = useCallback(async () => {
-    if (clientFormError) {
-      setFormError(clientFormError)
-      return
-    }
-    setValidating(true)
-    setFormError(null)
-    setValidation({
-      valid: true,
-      checkedAt: new Date().toISOString(),
-      issues: [],
-      lines: lines.flatMap((line, lineIndex) => line.availability ? [{
-        lineIndex,
-        availability: line.availability.availability,
-      }] : []),
-    })
-    setConfirmed(false)
-    setValidating(false)
-  }, [clientFormError, lines])
+  }, [editingLineId, resetConfirmation, requestAvailability, requestPackagePattern, sourceWarehouseCode, updateLine])
 
   const createRequest = useCallback(async () => {
-    if (!validation?.valid) {
-      setFormError('Valide la solicitud contra SAP antes de crearla.')
+    if (clientFormError) {
+      setFormError(clientFormError)
       return
     }
     if (!confirmed) {
@@ -963,6 +989,8 @@ export default function TransferRequestsClient() {
     }
     setCreating(true)
     setFormError(null)
+    setFormIssues([])
+    setSuccessNotice(null)
     try {
       const isEditing = editingDocEntry !== null
       const endpoint = isEditing
@@ -977,8 +1005,12 @@ export default function TransferRequestsClient() {
           confirmed: true,
         }),
       })
+      const documentLabel = `#${result.request.docNum ?? result.request.docEntry}`
+      setDetailError(null)
       setSelectedDetail({ operation: result.operation, request: result.request })
-      setOperations(current => [result.operation, ...current.filter(operation => operation.id !== result.operation.id)])
+      setSuccessNotice(result.idempotent
+        ? `La solicitud ${documentLabel} ya estaba registrada en SAP; no se duplicó.`
+        : `Solicitud ${documentLabel} ${isEditing ? 'modificada' : 'creada'} en SAP.`)
       setNewRequestOpen(false)
       setLines([])
       setEditingLineId(null)
@@ -987,34 +1019,38 @@ export default function TransferRequestsClient() {
       setSourceWarehouseSearch('')
       setDestinationWarehouseSearch('')
       setBusinessComment('')
+      setResponsibleMode('')
+      setResponsibleUserId('')
       setEditingDocEntry(null)
-      setValidation(null)
+      setEditingDocNum(null)
       setConfirmed(false)
       setIdempotencyKey(createClientId())
-      if (result.idempotent) {
-        setFormError(isEditing
-          ? 'Se recuperó la modificación ya registrada con la misma clave de idempotencia.'
-          : 'Se recuperó la solicitud ya creada con la misma clave de idempotencia.')
+      if (isEditing) {
+        await loadHistory(historyPage, historyFilters)
+      } else {
+        setHistoryQuery('')
+        setHistoryDate('')
+        await loadHistory(1, EMPTY_HISTORY_FILTERS)
       }
-      await loadHistory()
+      // Se desplaza al final para que el refresco del historial no mueva el detalle de lugar.
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
     } catch (error) {
       const requestError = error instanceof RequestApiError ? error : null
-      if (requestError?.payload.operation) {
-        setOperations(current => [requestError.payload.operation!, ...current.filter(operation => operation.id !== requestError.payload.operation!.id)])
-      }
       if (requestError?.payload.operation?.operationStatus === 'failed') {
         setIdempotencyKey(createClientId())
       }
       setFormError(error instanceof Error ? error.message : 'No fue posible crear la solicitud.')
-      await loadHistory()
+      setFormIssues(requestError?.payload.issues ?? [])
+      await loadHistory(historyPage, historyFilters)
     } finally {
       setCreating(false)
     }
-  }, [businessComment, configuration?.creator.id, confirmed, destinationWarehouseCode, editingDocEntry, idempotencyKey, lines, loadHistory, responsibleMode, responsibleUserId, sourceWarehouseCode, validation?.valid])
+  }, [businessComment, clientFormError, configuration?.creator.id, confirmed, destinationWarehouseCode, editingDocEntry, historyFilters, historyPage, idempotencyKey, lines, loadHistory, responsibleMode, responsibleUserId, sourceWarehouseCode])
 
   const loadDetail = useCallback(async (docEntry: number) => {
     setDetailLoadingEntry(docEntry)
     setSelectedDetail(null)
+    setSuccessNotice(null)
     setDetailError(null)
     try {
       const result = await apiRequest<RequestDetail>(`/api/engineering/sap-operations/transfer-requests/${docEntry}`)
@@ -1031,8 +1067,8 @@ export default function TransferRequestsClient() {
   const removeLine = useCallback((lineId: string) => {
     setLines(current => current.filter(line => line.id !== lineId))
     setEditingLineId(current => current === lineId ? null : current)
-    invalidateValidation()
-  }, [invalidateValidation])
+    resetConfirmation()
+  }, [resetConfirmation])
 
   const startEditingLine = useCallback((lineId: string) => {
     setEditingLineId(lineId)
@@ -1051,7 +1087,9 @@ export default function TransferRequestsClient() {
 
   const openNewRequest = useCallback(() => {
     setNewRequestOpen(true)
+    setSavedDraftSignature(EMPTY_DRAFT_SIGNATURE)
     setEditingDocEntry(null)
+    setEditingDocNum(null)
     setSourceWarehouseCode('')
     setDestinationWarehouseCode('')
     setSourceWarehouseSearch('')
@@ -1061,9 +1099,9 @@ export default function TransferRequestsClient() {
     setResponsibleUserId('')
     setLines([])
     setEditingLineId(null)
-    setValidation(null)
     setConfirmed(false)
     setFormError(null)
+    setFormIssues([])
     setIdempotencyKey(createClientId())
     if (!configuration) void loadConfiguration()
   }, [configuration, loadConfiguration])
@@ -1074,10 +1112,16 @@ export default function TransferRequestsClient() {
       setDetailError('La solicitud ya no está abierta en SAP y no se puede modificar.')
       return
     }
+    setDetailError(null)
+    setSuccessNotice(null)
     setPreparingEdit(true)
     const activeConfiguration = configuration ?? await loadConfiguration()
     setPreparingEdit(false)
-    if (!activeConfiguration) return
+    if (!activeConfiguration) {
+      setDetailError('No fue posible cargar la configuración de SAP para modificar la solicitud. Intente de nuevo.')
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      return
+    }
 
     const sourceWarehouseCode = selectedDetail.request.fromWarehouse
       ?? selectedDetail.request.lines[0]?.fromWarehouseCode
@@ -1094,19 +1138,41 @@ export default function TransferRequestsClient() {
       selectedSerials: line.serialNumbers.map(serial => serial.systemSerialNumber),
     }))
     const draftLines = nextLines
+    const warehouseLabel = (code: string) => {
+      const warehouse = activeConfiguration.warehouses.find(candidate => candidate.warehouseCode === code)
+      return warehouse ? warehouseOptionValue(warehouse) : code
+    }
+    const previousResponsible = responsibleFromOperation(selectedDetail.operation)
+    const isCreatorResponsible = previousResponsible !== null && previousResponsible.id === activeConfiguration.creator.id
+    const otherResponsibleId = isCreatorResponsible
+      ? ''
+      : activeConfiguration.responsibleUsers.find(user => user.id === previousResponsible?.id)?.id ?? ''
+    const nextResponsibleMode: ResponsibleMode = isCreatorResponsible ? 'creator' : otherResponsibleId ? 'other' : ''
+    const nextComment = selectedDetail.request.businessComment || ''
 
     setNewRequestOpen(true)
     setEditingDocEntry(selectedDetail.request.docEntry)
+    setEditingDocNum(selectedDetail.request.docNum)
     setSourceWarehouseCode(sourceWarehouseCode)
     setDestinationWarehouseCode(destinationWarehouseCode)
-    setBusinessComment(selectedDetail.request.businessComment || '')
-    setResponsibleMode('')
-    setResponsibleUserId('')
+    setSourceWarehouseSearch(warehouseLabel(sourceWarehouseCode))
+    setDestinationWarehouseSearch(warehouseLabel(destinationWarehouseCode))
+    setBusinessComment(nextComment)
+    setResponsibleMode(nextResponsibleMode)
+    setResponsibleUserId(otherResponsibleId)
     setLines(draftLines)
+    setSavedDraftSignature(draftSignature({
+      sourceWarehouseCode,
+      destinationWarehouseCode,
+      businessComment: nextComment,
+      responsibleMode: nextResponsibleMode,
+      responsibleUserId: otherResponsibleId,
+      lines: draftLines,
+    }))
     setEditingLineId(null)
-    setValidation(null)
     setConfirmed(false)
     setFormError(null)
+    setFormIssues([])
     setIdempotencyKey(createClientId())
     for (const line of draftLines) {
       if (!line.item) continue
@@ -1121,6 +1187,41 @@ export default function TransferRequestsClient() {
   const detailTotalQuantity = selectedDetail
     ? selectedDetail.request.lines.reduce((total, line) => total + line.quantity, 0)
     : 0
+
+  const hasUnsavedDraft = newRequestOpen && draftSignature({
+    sourceWarehouseCode,
+    destinationWarehouseCode,
+    businessComment,
+    responsibleMode,
+    responsibleUserId,
+    lines,
+  }) !== savedDraftSignature
+
+  const closeDraftForm = () => {
+    setNewRequestOpen(false)
+    setLines([])
+    setEditingLineId(null)
+    setEditingDocEntry(null)
+    setEditingDocNum(null)
+    setSearchTerm('')
+    setSearchResults([])
+    setSearchError(null)
+    setBomPreview(null)
+    setBomPreviewError(null)
+    setBomConfirmed(false)
+  }
+
+  const replaceDraft = (replacement: DraftReplacement) => {
+    setPendingReplacement(null)
+    closeDraftForm()
+    if (replacement === 'new') openNewRequest()
+    if (replacement === 'edit') void startEditingRequest()
+  }
+
+  const requestDraftReplacement = (replacement: DraftReplacement) => {
+    if (hasUnsavedDraft) setPendingReplacement(replacement)
+    else replaceDraft(replacement)
+  }
 
   const sheetHtml = useMemo(
     () => selectedDetail ? renderTransferRequestSheet(sheetDataFromDetail(selectedDetail)) : '',
@@ -1163,13 +1264,27 @@ export default function TransferRequestsClient() {
             Crea únicamente solicitudes de traslado en SAP. El movimiento efectivo se realizará en un módulo posterior.
           </p>
         </div>
-        <Button type="button" onClick={openNewRequest} className="bg-firplak-green text-white hover:bg-firplak-green/90"><Plus className="mr-2 h-4 w-4" />Crear solicitud de traslado nueva</Button>
+        <Button type="button" onClick={() => requestDraftReplacement('new')} disabled={creating || preparingEdit} className="bg-firplak-green text-white hover:bg-firplak-green/90"><Plus className="mr-2 h-4 w-4" />Crear solicitud de traslado nueva</Button>
       </header>
 
-      {newRequestOpen ? <Card ref={formRef}>
+      <Dialog open={pendingReplacement !== null} onOpenChange={open => { if (!open) setPendingReplacement(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>¿Descartar lo que has escrito?</DialogTitle>
+            <DialogDescription>{editingRequest ? 'La modificación en curso no se ha guardado en SAP.' : 'La solicitud en curso no se ha creado en SAP.'} Si continúas, se perderán los datos del formulario.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPendingReplacement(null)}>Seguir editando</Button>
+            <Button type="button" variant="destructive" onClick={() => { if (pendingReplacement) replaceDraft(pendingReplacement) }}>Descartar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {newRequestOpen ? <Card ref={formRef} className="scroll-mt-4">
         <CardHeader className="border-b border-slate-100">
-          <CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-firplak-green" /> {editingRequest ? `Modificar solicitud #${editingDocEntry}` : 'Nueva solicitud'}</CardTitle>
+          <CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-firplak-green" /> {editingRequest ? `Modificar solicitud #${editingDocNum ?? editingDocEntry}` : 'Nueva solicitud'}</CardTitle>
           <CardDescription>{editingRequest ? 'Solo se puede modificar mientras SAP mantenga el documento abierto. Se volverá a validar antes de guardar.' : 'Los datos del socio, contacto, destino, serie y lista de precios están fijados para evitar errores operativos.'}</CardDescription>
+          <CardAction><Button type="button" variant="outline" size="sm" onClick={() => requestDraftReplacement('cancel')} disabled={creating}>Cancelar</Button></CardAction>
         </CardHeader>
         <CardContent className="space-y-7 pt-5">
            {configuration ? (
@@ -1245,7 +1360,7 @@ export default function TransferRequestsClient() {
                       </TableRow>,
                       allocation?.requiresAllocation ? <TableRow key={`${line.id}-allocation`}><TableCell colSpan={10} className="bg-amber-50/50 p-3"><div className="rounded-lg border border-amber-200 bg-white p-3"><div className="flex items-start gap-2"><PackageSearch className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" /><div><p className="text-sm font-semibold text-amber-900">Selección SAP por {allocation.management === 'batch' ? 'lotes' : 'seriales'}</p>{allocation.message ? <p className="mt-1 text-xs leading-5 text-amber-800">{allocation.message}</p> : null}</div></div>{allocation.management === 'batch' && allocation.status === 'available' ? <div className="mt-3 grid gap-2 md:grid-cols-2">{allocation.batchOptions.map(option => <label key={option.batchNumber} className="grid grid-cols-[minmax(0,1fr)_128px] items-center gap-2 rounded-md border border-amber-200 bg-white p-2 text-sm"><span className="truncate font-medium text-slate-700">{option.batchNumber}</span><SapQuantityInput id={`batch-${line.id}-${option.batchNumber}`} ariaLabel={`Cantidad lote ${option.batchNumber}`} value={line.batchQuantities[option.batchNumber] ?? ''} onChange={quantity => updateLine(line.id, { batchQuantities: { ...line.batchQuantities, [option.batchNumber]: quantity } })} /></label>)}</div> : null}{allocation.management === 'serial' && allocation.status === 'available' ? <div className="mt-3 grid max-h-56 gap-2 overflow-y-auto md:grid-cols-2">{allocation.serialOptions.map(option => { const checked = line.selectedSerials.includes(option.systemSerialNumber); return <label key={option.systemSerialNumber} className="flex items-center gap-2 rounded-md border border-amber-200 bg-white p-2 text-sm text-slate-700"><input type="checkbox" checked={checked} onChange={event => updateLine(line.id, { selectedSerials: event.target.checked ? [...line.selectedSerials, option.systemSerialNumber] : line.selectedSerials.filter(number => number !== option.systemSerialNumber) })} className="h-4 w-4 rounded border-slate-300 accent-firplak-green" /><span className="min-w-0 truncate"><strong>{option.serialNumber}</strong>{option.manufacturerSerialNumber ? ` - ${option.manufacturerSerialNumber}` : ''}</span></label> })}</div> : null}</div></TableCell></TableRow> : null,
                       alternativeWarehouses.length > 0 ? <TableRow key={`${line.id}-alternative-warehouses`}><TableCell colSpan={10} className="bg-sky-50/70 p-3"><div className="rounded-lg border border-sky-200 bg-white p-3"><p className="text-sm font-semibold text-sky-950">Este artículo no tiene disponible en {sourceWarehouseCode}. Disponible en:</p><div className="mt-2 flex flex-wrap items-center gap-2">{alternativeWarehouses.map(warehouse => { const selected = line.suggestedSourceWarehouseCode === warehouse.warehouseCode; return <Button key={warehouse.warehouseCode} type="button" size="sm" variant="outline" onClick={() => chooseSuggestedSourceWarehouse(line.id, warehouse.warehouseCode)} className={selected ? 'h-auto border-firplak-green bg-firplak-green px-3 py-2 text-left text-white hover:bg-firplak-green/90' : 'h-auto border-sky-300 bg-sky-50 px-3 py-2 text-left text-sky-900 hover:bg-sky-100'}><span className="block font-semibold">{warehouse.warehouseCode} · {warehouse.warehouseName}</span><span className="block text-xs opacity-85">Disponible: {formatNumber(warehouse.availableQuantity)} {line.availability?.inventoryUom || ''}</span></Button> })}{line.suggestedSourceWarehouseCode ? <span className="text-xs font-medium text-firplak-green">Vuelve a dar clic para configurar esta bodega como origen.</span> : null}</div></div></TableCell></TableRow> : null,
-                      <TableRow key={`${line.id}-status`}><TableCell colSpan={10} className={lineError ? 'bg-red-50 text-red-700' : 'bg-firplak-green/5 text-firplak-green'}><div className="flex items-center gap-2 text-sm font-medium">{line.availabilityLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : lineError ? <AlertCircle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}{lineError ?? 'Línea lista para validar.'}</div></TableCell></TableRow>,
+                      <TableRow key={`${line.id}-status`}><TableCell colSpan={10} className={lineError ? 'bg-red-50 text-red-700' : 'bg-firplak-green/5 text-firplak-green'}><div className="flex items-center gap-2 text-sm font-medium">{line.availabilityLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : lineError ? <AlertCircle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}{lineError ?? 'Línea lista.'}</div></TableCell></TableRow>,
                     ]
                    })}{editingLineId === null ? <InlineItemSearchRows mode="append" lineNumber={lines.length + 1} inputRef={itemSearchInputRef} searchTerm={searchTerm} searching={searching} searchError={searchError} searchResults={searchResults} onSearchTermChange={setSearchTerm} onSearch={() => void searchItems()} onSelectItem={chooseItem} onCancelEdit={cancelEditingLine} isAdmin={isAdmin} /> : null}</TableBody>
                 </Table>
@@ -1270,32 +1385,27 @@ export default function TransferRequestsClient() {
               {hasReadyTransferLine ? <section className="grid gap-4 md:grid-cols-2">
                 <div className="grid gap-1.5">
                   <div className="flex items-center justify-between gap-4"><Label htmlFor="business-comment">Comentarios</Label><span className="text-xs font-medium text-slate-500">{Array.from(businessComment).length}/50</span></div>
-                  <Textarea id="business-comment" value={businessComment} onChange={event => { setBusinessComment(event.target.value); invalidateValidation() }} maxLength={50} placeholder="Indique a quién se relaciona y por qué se solicita el traslado." className="min-h-24" />
+                  <Textarea id="business-comment" value={businessComment} onChange={event => { setBusinessComment(event.target.value); resetConfirmation() }} maxLength={50} placeholder="Indique a quién se relaciona y por qué se solicita el traslado." className="min-h-24" />
                   <p className="text-xs text-slate-500">Se guarda en U_Comentarios de cabecera.</p>
                 </div>
                 {hasBusinessComment ? <div className="grid content-start gap-2">
                   <Label>Responsable de solicitud</Label>
                   <p className="text-xs text-slate-500">Seleccione quién responderá por esta solicitud.</p>
-                  <label className="flex items-center gap-2 text-sm text-slate-700"><input type="radio" name="responsible-mode" checked={responsibleMode === 'creator'} onChange={() => { setResponsibleMode('creator'); setResponsibleUserId(''); invalidateValidation() }} className="h-4 w-4 accent-firplak-green" />La persona que {editingRequest ? 'modifica' : 'crea'} la solicitud</label>
-                  <label className="flex items-center gap-2 text-sm text-slate-700"><input type="radio" name="responsible-mode" checked={responsibleMode === 'other'} onChange={() => { setResponsibleMode('other'); invalidateValidation() }} className="h-4 w-4 accent-firplak-green" />El responsable es otro</label>
-                  {responsibleMode === 'other' ? <select value={responsibleUserId} onChange={event => { setResponsibleUserId(event.target.value); invalidateValidation() }} className={SELECT_CLASS_NAME} aria-label="Seleccionar responsable"><option value="">Seleccione una persona</option>{configuration.responsibleUsers.map(user => <option key={user.id} value={user.id}>{user.email}{user.role ? ` - ${user.role}` : ''}</option>)}</select> : null}
+                  <label className="flex items-center gap-2 text-sm text-slate-700"><input type="radio" name="responsible-mode" checked={responsibleMode === 'creator'} onChange={() => { setResponsibleMode('creator'); setResponsibleUserId(''); resetConfirmation() }} className="h-4 w-4 accent-firplak-green" />La persona que {editingRequest ? 'modifica' : 'crea'} la solicitud</label>
+                  <label className="flex items-center gap-2 text-sm text-slate-700"><input type="radio" name="responsible-mode" checked={responsibleMode === 'other'} onChange={() => { setResponsibleMode('other'); resetConfirmation() }} className="h-4 w-4 accent-firplak-green" />El responsable es otro</label>
+                  {responsibleMode === 'other' ? <select value={responsibleUserId} onChange={event => { setResponsibleUserId(event.target.value); resetConfirmation() }} className={SELECT_CLASS_NAME} aria-label="Seleccionar responsable"><option value="">Seleccione una persona</option>{configuration.responsibleUsers.map(user => <option key={user.id} value={user.id}>{user.email}{user.role ? ` - ${user.role}` : ''}</option>)}</select> : null}
                   {responsibleMode === 'creator' ? <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{configuration.creator.email || 'Usuario autenticado'}</p> : null}
                 </div> : null}
               </section> : null}
 
-              {hasSelectedResponsible && validating ? <div role="status" aria-live="polite" className="flex items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-medium text-sky-900"><Loader2 className="h-5 w-5 animate-spin" /><span>Verificando los datos ya consultados de la solicitud...</span></div> : null}
-              {hasSelectedResponsible && formError ? <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{formError}</span></div> : null}
-              {hasSelectedResponsible && validation ? (
-                <div className={`rounded-lg border px-4 py-3 ${validation.valid ? 'border-firplak-green/30 bg-firplak-green/5' : 'border-red-200 bg-red-50'}`}>
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">{validation.valid ? <CheckCircle2 className="h-4 w-4 text-firplak-green" /> : <AlertCircle className="h-4 w-4 text-red-700" />}{validation.valid ? `Validación SAP completada: ${formatDate(validation.checkedAt)}` : 'SAP encontró correcciones necesarias'}</div>
-                  {validation.issues.length > 0 ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-red-800">{validation.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.lineIndex === null ? '' : `Línea ${issue.lineIndex + 1}: `}{issue.message}</li>)}</ul> : null}
-                </div>
-              ) : null}
+              {formError ? <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><div><span>{formError}</span>{formIssues.length > 0 ? <ul className="mt-2 list-disc space-y-1 pl-5">{formIssues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.lineIndex === null ? '' : `Línea ${issue.lineIndex + 1}: `}{issue.message}</li>)}</ul> : null}</div></div> : null}
 
-              {hasSelectedResponsible ? <div className="grid gap-3 border-t border-slate-100 pt-5 lg:grid-cols-3">
-                <div className="rounded-lg border border-slate-200 p-3"><p className="mb-2 text-sm font-semibold text-slate-800">1. Validar solicitud</p><Button type="button" variant="outline" onClick={() => void validateRequest()} disabled={validating || creating || Boolean(clientFormError)} className="w-full border-slate-300">{validating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSearch className="mr-2 h-4 w-4" />}{validating ? 'Verificando...' : 'Validar solicitud'}</Button><p className="mt-2 text-xs text-slate-500">Usa la disponibilidad consultada al añadir cada línea.</p></div>
-                <label className="rounded-lg border border-slate-200 p-3 text-sm text-slate-700"><span className="mb-2 block font-semibold text-slate-800">2. Confirmar</span><span className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={!validation?.valid || creating} onChange={event => setConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-firplak-green disabled:opacity-50" /><span>{editingRequest ? 'Confirmo la modificación en SAP.' : 'Confirmo la creación en SAP.'}</span></span></label>
-                <div className="rounded-lg border border-firplak-green/25 bg-firplak-green/5 p-3"><p className="mb-2 text-sm font-semibold text-slate-800">3. {editingRequest ? 'Guardar modificación' : 'Crear solicitud'}</p><Button type="button" onClick={() => void createRequest()} disabled={creating || !validation?.valid || !confirmed} className="w-full bg-firplak-green text-white hover:bg-firplak-green/90"><Truck className="mr-2 h-4 w-4" />{creating ? (editingRequest ? 'Modificando en SAP...' : 'Creando en SAP...') : (editingRequest ? 'Modificar solicitud' : 'Crear solicitud')}</Button></div>
+              {hasSelectedResponsible ? <div className="flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <label className="flex items-start gap-2 text-sm font-medium text-slate-800"><input type="checkbox" checked={confirmed} disabled={Boolean(clientFormError) || creating} onChange={event => setConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-firplak-green disabled:opacity-50" /><span>{editingRequest ? 'Confirmo la modificación en SAP.' : 'Confirmo la creación en SAP.'}</span></label>
+                  <p className={`text-xs ${clientFormError ? 'text-amber-700' : 'text-slate-500'}`}>{clientFormError ?? 'SAP vuelve a validar la disponibilidad antes de guardar.'}</p>
+                </div>
+                <Button type="button" onClick={() => void createRequest()} disabled={creating || Boolean(clientFormError) || !confirmed} className="shrink-0 bg-firplak-green text-white hover:bg-firplak-green/90">{creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Truck className="mr-2 h-4 w-4" />}{creating ? (editingRequest ? 'Modificando en SAP...' : 'Creando en SAP...') : (editingRequest ? 'Modificar solicitud' : 'Crear solicitud')}</Button>
               </div> : null}
              </>
            ) : configurationError ? (
@@ -1309,18 +1419,18 @@ export default function TransferRequestsClient() {
       <Card>
         <CardHeader className="border-b border-slate-100">
           <CardTitle>Historial de Operaciones SAP</CardTitle>
-          <CardDescription>Busca por número, nombre, correo, responsable, comentario o fecha. Deja los filtros vacíos para ver todo.</CardDescription>
-          <form className="grid gap-3 pt-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]" onSubmit={event => { event.preventDefault(); const filters = { query: historyQuery, date: historyDate }; setHistoryFilters(filters); void loadHistory(1, filters) }}>
+          <CardDescription>Busca por número, nombre, correo, responsable, comentario o fecha. Al entrar se muestran las más recientes.</CardDescription>
+          <form className="grid gap-3 pt-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]" onSubmit={event => { event.preventDefault(); void loadHistory(1, { query: historyQuery, date: historyDate }) }}>
             <Input aria-label="Buscar por número, nombre o responsable" placeholder="Número, nombre, correo o comentario" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} />
             <Input aria-label="Fecha de solicitud" type="date" value={historyDate} onChange={event => setHistoryDate(event.target.value)} />
             <Button type="submit" disabled={historyLoading}><Search className="mr-2 h-4 w-4" />Buscar</Button>
+            <Button type="button" variant="outline" onClick={clearHistoryFilters} disabled={historyLoading || !(historyQuery || historyDate || historyFilters.query || historyFilters.date)}>Limpiar filtros</Button>
           </form>
         </CardHeader>
         <CardContent className="space-y-3 pt-4">
           {historyError ? <div role="alert" className="text-sm text-red-700">{historyError}</div> : null}
           {historyLoading ? <div role="status" className="flex items-center gap-2 py-6 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Buscando solicitudes...</div> : null}
-          {!historySearched ? <p className="py-5 text-sm text-slate-500">Selecciona Buscar para consultar el historial.</p> : null}
-          {historySearched && !historyLoading && !historyError ? <>
+          {!historyLoading && !historyError ? <>
             <p className="text-sm text-slate-600">{historyTotal} resultados · página {historyPage} de {Math.max(1, Math.ceil(historyTotal / 20))}</p>
             {operations.length === 0 ? <p className="py-5 text-sm text-slate-500">No se encontraron solicitudes.</p> : null}
             <div className="space-y-2">{operations.map(operation => { const responsible = responsibleFromOperation(operation); return <article key={operation.id} className="grid min-w-0 gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_auto] xl:items-center">
@@ -1332,7 +1442,7 @@ export default function TransferRequestsClient() {
               <div className="min-w-0 break-words text-sm"><span className="block text-xs text-slate-500">Comentario</span>{operation.businessComment || '-'}</div>
               <div>{operation.sapDocEntry ? <Button type="button" size="sm" variant="outline" onClick={() => void loadDetail(operation.sapDocEntry!)} disabled={detailLoadingEntry !== null}>{detailLoadingEntry === operation.sapDocEntry ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <FileSearch className="mr-1.5 h-4 w-4" />}{detailLoadingEntry === operation.sapDocEntry ? 'Consultando en SAP...' : 'Ver detalle'}</Button> : <span className="text-xs text-slate-500">Sin DocEntry</span>}</div>
             </article> })}</div>
-            {historyTotal > 20 ? <nav aria-label="Páginas del historial" className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" disabled={historyPage <= 1} onClick={() => void loadHistory(historyPage - 1)}>Anterior</Button><span className="text-sm">Página {historyPage} de {Math.ceil(historyTotal / 20)}</span><Button variant="outline" size="sm" disabled={historyPage >= Math.ceil(historyTotal / 20)} onClick={() => void loadHistory(historyPage + 1)}>Siguiente</Button></nav> : null}
+            {historyTotal > 20 ? <nav aria-label="Páginas del historial" className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" disabled={historyPage <= 1} onClick={() => void loadHistory(historyPage - 1, historyFilters)}>Anterior</Button><span className="text-sm">Página {historyPage} de {Math.ceil(historyTotal / 20)}</span><Button variant="outline" size="sm" disabled={historyPage >= Math.ceil(historyTotal / 20)} onClick={() => void loadHistory(historyPage + 1, historyFilters)}>Siguiente</Button></nav> : null}
           </> : null}
         </CardContent>
       </Card>
@@ -1341,7 +1451,8 @@ export default function TransferRequestsClient() {
         <CardHeader className="border-b border-amber-100"><div className="flex items-start justify-between gap-3"><div><CardTitle className="text-amber-950">Nuevos artículos pendientes</CardTitle><CardDescription>Solo visible para administradores. La revisión no bloquea las solicitudes; SAP continúa siendo la fuente de verdad.</CardDescription></div><Button type="button" variant="outline" onClick={() => void loadCatalogReview()} disabled={catalogReviewLoading}>{catalogReviewLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Actualizar</Button></div></CardHeader>
         <CardContent className="space-y-3 pt-4">{catalogReviewError ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{catalogReviewError}</p> : null}{catalogReviewItems.length === 0 ? <p className="text-sm text-slate-600">No hay artículos pendientes de revisión.</p> : catalogReviewItems.map(item => <div key={item.itemCode} className="grid gap-3 rounded-lg border border-amber-200 bg-white p-3 md:grid-cols-[minmax(0,1fr)_auto]"><div><p className="font-semibold text-slate-800">{item.itemCode}</p><p className="text-sm text-slate-600">{item.itemName}</p><label className="mt-2 flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" checked={catalogReviewConfirmed[item.itemCode] === true} onChange={event => setCatalogReviewConfirmed(current => ({ ...current, [item.itemCode]: event.target.checked }))} className="mt-0.5 h-3.5 w-3.5 rounded accent-firplak-green" />Confirmo que revisé este registro contra SAP.</label></div><div className="flex flex-wrap items-center gap-2 md:justify-end"><Button type="button" size="sm" onClick={() => void reviewCatalogItem(item.itemCode, 'approved')} disabled={!catalogReviewConfirmed[item.itemCode] || catalogReviewAction === item.itemCode} className="bg-firplak-green text-white hover:bg-firplak-green/90">{catalogReviewAction === item.itemCode ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}Aprobar</Button><Button type="button" size="sm" variant="outline" onClick={() => void reviewCatalogItem(item.itemCode, 'rejected')} disabled={!catalogReviewConfirmed[item.itemCode] || catalogReviewAction === item.itemCode} className="border-red-200 text-red-700">Rechazar</Button></div></div>)}</CardContent>
       </Card> : null}
-      <div ref={detailRef} className="scroll-mt-4">
+      <div ref={detailRef} className="scroll-mt-4 space-y-3">
+      {successNotice ? <div role="status" className="flex items-center gap-2 rounded-lg border border-firplak-green/30 bg-firplak-green/5 px-4 py-3 text-sm font-semibold text-firplak-green"><CheckCircle2 className="h-4 w-4 shrink-0" />{successNotice}</div> : null}
       {detailError ? <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><AlertCircle className="h-4 w-4" />{detailError}</div> : null}
       {selectedDetail ? (
         <Card className="border-firplak-green/20">
@@ -1349,7 +1460,7 @@ export default function TransferRequestsClient() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div><CardTitle>Detalle verificado desde SAP {selectedDetail.request.docNum ? `#${selectedDetail.request.docNum}` : ''}</CardTitle><CardDescription>Leído nuevamente desde SAP antes de mostrarlo.</CardDescription></div>
               <div className="flex flex-wrap gap-2">
-                {isEditableDocumentStatus(selectedDetail.request.documentStatus) ? <Button type="button" variant="outline" onClick={() => void startEditingRequest()} disabled={preparingEdit} className="border-firplak-green text-firplak-green hover:bg-firplak-green/5">{preparingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Pencil className="mr-2 h-4 w-4" />}{preparingEdit ? 'Consultando en SAP...' : 'Modificar solicitud'}</Button> : <span className="self-center text-xs text-slate-500">SAP ya no permite modificar esta solicitud.</span>}
+                {isEditableDocumentStatus(selectedDetail.request.documentStatus) ? <Button type="button" variant="outline" onClick={() => requestDraftReplacement('edit')} disabled={preparingEdit || creating} className="border-firplak-green text-firplak-green hover:bg-firplak-green/5">{preparingEdit ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Pencil className="mr-2 h-4 w-4" />}{preparingEdit ? 'Consultando en SAP...' : 'Modificar solicitud'}</Button> : <span className="self-center text-xs text-slate-500">SAP ya no permite modificar esta solicitud.</span>}
                 <Button type="button" onClick={() => void downloadTransferRequest()} disabled={downloading} className="bg-slate-900 text-white hover:bg-slate-800">{downloading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}Descargar solicitud</Button><Button type="button" variant="outline" onClick={printTransferRequest}><Printer className="mr-2 h-4 w-4" />Imprimir</Button>
               </div>
             </div>
