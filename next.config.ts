@@ -27,6 +27,7 @@ const nextConfig: NextConfig = {
     '/api/export': ['./node_modules/@sparticuz/chromium/bin/**'],
     '/api/export/route': ['./node_modules/@sparticuz/chromium/bin/**'],
     '/api/engineering/sap-operations/transfer-requests/pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
+    '/api/print': ['./node_modules/@sparticuz/chromium/bin/**'],
   },
   images: {
     remotePatterns: [

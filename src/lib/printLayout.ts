@@ -101,3 +101,22 @@ export function resolveThermalPrintLayout(input: {
     message: `El diseno ${designWidthMm}x${designHeightMm} mm no encaja con la etiqueta fisica ${mediaWidthMm}x${mediaLengthMm} mm.`,
   }
 }
+
+type PrintSizeSource = {
+  print_target?: string | null
+  width_mm: unknown
+  height_mm: unknown
+  media_width_mm?: unknown
+  media_length_mm?: unknown
+}
+
+/** Tamaño visible para el operario: el del rollo en 3nStar (10x20 cm), o el de la hoja en las demás. */
+export function formatPrintSizeCm(template: PrintSizeSource): string | null {
+  const isThermal = normalizePrintTarget(template.print_target) === PRINT_TARGET_3NSTAR
+  const widthMm = parsePositiveMillimeters(isThermal ? template.media_width_mm : template.width_mm)
+  const heightMm = parsePositiveMillimeters(isThermal ? template.media_length_mm : template.height_mm)
+  if (!widthMm || !heightMm) return null
+
+  const toCm = (mm: number) => (mm / 10).toLocaleString('es-CO', { maximumFractionDigits: 1 })
+  return `${toCm(widthMm)}x${toCm(heightMm)} cm`
+}

@@ -25,7 +25,8 @@ export type PrintRecord = Record<string, unknown> & {
     code: string
     final_name_es: string | null
     print_source: 'core' | 'dataset'
-    print_origin: string
+    /** Marca del producto; en bases externas, el proyecto o la base, que no declaran marca. */
+    print_brand: string
     print_candidates: string[]
 }
 
@@ -105,7 +106,7 @@ function mapDatasetRow(row: DatasetRow, candidates: string[]): PrintRecord {
         is_external: true,
         dataset_id: row.dataset_id,
         print_source: 'dataset',
-        print_origin: project ? `Proyecto: ${project}` : `Base: ${datasetName}`,
+        print_brand: stringField(parsed, ['marca', 'MARCA', 'brand']) ?? project ?? datasetName,
         print_dataset_name: datasetName,
         print_candidates: candidates,
     }
@@ -127,7 +128,7 @@ async function searchCoreRecords(search: string, templates: PrintTemplateOption[
             code: product.code,
             final_name_es: product.final_name_es,
             print_source: 'core',
-            print_origin: clientName ? `Marca propia: ${clientName}` : 'Firplak',
+            print_brand: clientName || 'FIRPLAK',
             print_candidates: rankCoreTemplatesForRecord(templates, record),
         }
     })

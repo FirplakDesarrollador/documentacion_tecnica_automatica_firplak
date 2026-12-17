@@ -34,12 +34,14 @@ import {
 import type { GenerateProduct } from '@/components/generate/GenerateProductTable'
 import { getTemplateRequiredFields, getTemplateValidationIssues } from '@/components/generate/ValidationWarnings'
 import { PrintRecordTable, type PrintRecordRowState } from '@/components/print/PrintRecordTable'
+import { PrintPreviewActions, PrintPreviewDialog, usePrintPreview } from '@/components/print/PrintPreviewDialog'
 import { hydrateTemplateElements } from '@/lib/export/exportUtils'
 import { evaluateProductRules } from '@/lib/engine/ruleEvaluator'
 import type { ProductPayload } from '@/lib/engine/translator'
 import { PIXELS_PER_MM } from '@/lib/constants'
 import {
     PRINT_TARGET_3NSTAR,
+    formatPrintSizeCm,
     normalizePrintTarget,
     resolveThermalPrintLayout,
 } from '@/lib/printLayout'
@@ -113,6 +115,29 @@ interface OfPrintEntry {
     copies: number
 }
 
+interface RenderedLabelSheet {
+    blob: Blob
+    outputName: string
+    boxIndex: number | null
+    boxTotal: number | null
+}
+
+interface PreviewJob {
+    record: GenerateProduct
+    template: PrintTemplateOption
+    usesOfNumber: boolean
+    ofNumber: string
+    copies: number
+}
+
+interface RenderedPreview {
+    recordId: string
+    templateId: string
+    ofNumber: string | null
+    renderedAt: number
+    sheets: RenderedLabelSheet[]
+}
+
 const PRINTER_CONFIG_KEY = 'samiGen-printer-config'
 const PRINT_AGENT_VERSION = '1.0.7'
 const PRINT_AGENT_DOWNLOAD_URL = `/downloads/samigen-print-agent-setup-${PRINT_AGENT_VERSION}.exe`
@@ -124,6 +149,9 @@ const PRINT_AGENT_CHECK_INTERVAL_MS = 15000
 const PRINT_AGENT_OFFLINE_FAILURES = 3
 const MIN_PRINT_COPIES = 1
 const MAX_PRINT_COPIES = 999
+const PREVIEW_OF_NUMBER = '1234'
+// Las etiquetas con fecha de impresión no se reutilizan si la vista previa quedó abierta mucho tiempo.
+const PREVIEW_DATETIME_MAX_AGE_MS = 5 * 60 * 1000
 const CORE_FIRPLAK_SOURCE = 'core_firplak'
 const GENERIC_DATASETS_SOURCE = 'custom_datasets'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -330,6 +358,27 @@ async function attachResolvedDocumentQrUrls(
     } catch {
         return product
     }
+}
+
+function isThermalTemplate(template: PrintTemplateOption): boolean {
+    return normalizePrintTarget(template.print_target) === PRINT_TARGET_3NSTAR
+}
+
+function getTemplateThermalLayout(template: PrintTemplateOption) {
+    return resolveThermalPrintLayout({
+        designWidthMm: template.width_mm,
+        designHeightMm: template.height_mm,
+        mediaWidthMm: template.media_width_mm,
+        mediaLengthMm: template.media_length_mm,
+        mediaGapMm: template.media_gap_mm,
+    })
+}
+
+function printBrowserSheets(template: PrintTemplateOption, sheets: BrowserPrintSheet[]) {
+    return printSheetsInBrowser(sheets, {
+        widthMm: Number(template.width_mm) || 200,
+        heightMm: Number(template.height_mm) || 100,
+    })
 }
 
 function getPrintRequestError(err: unknown, fallback: string) {
@@ -581,21 +630,13 @@ export function PrintClient({
         [selectedTemplate]
     )
 
-    const selectedPrintTarget = normalizePrintTarget(selectedTemplate?.print_target)
-    const requiresAgent = selectedPrintTarget === PRINT_TARGET_3NSTAR
     const selectedPrintTransport = printerConfig.transport
-    const usesLocalAgent = requiresAgent && selectedPrintTransport === 'local_agent'
+    const requiresAgent = selectedTemplate !== null && isThermalTemplate(selectedTemplate)
     const usesWebUsb = requiresAgent && selectedPrintTransport === 'webusb'
-    const thermalLayout = useMemo(() => {
-        if (!selectedTemplate || !requiresAgent) return null
-        return resolveThermalPrintLayout({
-            designWidthMm: selectedTemplate.width_mm,
-            designHeightMm: selectedTemplate.height_mm,
-            mediaWidthMm: selectedTemplate.media_width_mm,
-            mediaLengthMm: selectedTemplate.media_length_mm,
-            mediaGapMm: selectedTemplate.media_gap_mm,
-        })
-    }, [requiresAgent, selectedTemplate])
+    const thermalLayout = useMemo(
+        () => selectedTemplate && requiresAgent ? getTemplateThermalLayout(selectedTemplate) : null,
+        [requiresAgent, selectedTemplate]
+    )
 
     const requiredFields = useMemo(
         () => selectedTemplate ? getTemplateRequiredFields(selectedTemplate.elements_json) : [],
@@ -614,22 +655,25 @@ export function PrintClient({
                 ? getTemplateValidationIssues(record, requiredFieldsByTemplate.get(rowTemplateId) ?? [])
                 : []
 
-            let disabledReason: string | null = null
+            let recordIssue: string | null = null
             if (record.is_exportable === false) {
-                disabledReason = (record.inactive_reasons ?? []).join(', ') || 'Registro inactivo'
+                recordIssue = (record.inactive_reasons ?? []).join(', ') || 'Registro inactivo'
             } else if (!rowTemplate) {
-                disabledReason = `Sin plantilla de ${documentTypeLabel} para este registro`
-            } else if (selectedTemplateId && !fitsCurrentTemplate) {
-                disabledReason = `Usa otra plantilla (${rowTemplate.name}). Imprímelo en otra tanda.`
+                recordIssue = `Sin plantilla de ${documentTypeLabel} para este registro`
             } else if (issues.length > 0) {
-                disabledReason = `Datos incompletos: ${issues.map(issue => issue.field).join(', ')}`
+                recordIssue = `Datos incompletos: ${issues.map(issue => issue.field).join(', ')}`
             }
 
+            const needsOtherTemplate = rowTemplate && record.is_exportable !== false && selectedTemplateId && !fitsCurrentTemplate
+            const disabledReason = needsOtherTemplate
+                ? `Usa otra plantilla (${rowTemplate.name}). Imprímelo en otra tanda.`
+                : recordIssue
+
             states.set(record.id, {
-                templateName: rowTemplate?.name ?? null,
-                alternativeCount: Math.max(0, candidates.length - 1),
-                isDraftTemplate: rowTemplate ? !rowTemplate.production_enabled : false,
+                templateId: rowTemplate?.id ?? null,
+                sizeLabel: rowTemplate ? formatPrintSizeCm(rowTemplate) : null,
                 disabledReason,
+                recordIssue,
             })
         }
 
@@ -724,30 +768,34 @@ export function PrintClient({
     const hasWarnings = warnings.some(w => w.issues.length > 0)
 
     const [hasSearched, setHasSearched] = useState(false)
+    const { preview, openPreview, closePreview } = usePrintPreview()
+    const [previewJob, setPreviewJob] = useState<PreviewJob | null>(null)
+    const renderedPreviewRef = useRef<RenderedPreview | null>(null)
 
     const unavailableCount = products.filter(record => recordRowStates.get(record.id)?.disabledReason).length
     const coreResultsTruncated = searchMeta !== null && searchMeta.coreTotal > searchMeta.coreLimit
-    const canPrintWithAgent = agentOnline === true && printerDetected
-    const canPrintWithWebUsb = webUsbSupported && webUsbConnection !== null
     const agentNeedsUpdate = agentVersion !== null && agentVersion !== PRINT_AGENT_VERSION
-    const localAgentPrintIssueMessage = !usesLocalAgent
-        ? null
-        : agentOnline === null
-        ? 'Verificando agente local'
-        : agentOnline === false
-        ? 'Instala o inicia el agente local'
-        : !printerDetected
-        ? 'Conecta la impresora USB'
-        : agentNeedsUpdate || !agentSupportsJobMetadata
-        ? `Actualiza el agente local a la version ${PRINT_AGENT_VERSION}`
-        : null
-    const canPrintSelected = !requiresAgent || (
-        thermalLayout?.ok === true &&
-        (
-            (usesLocalAgent && canPrintWithAgent && agentSupportsJobMetadata && !agentNeedsUpdate) ||
-            (usesWebUsb && canPrintWithWebUsb)
-        )
-    )
+    /** Un solo diagnóstico accionable que impide imprimir la plantilla en este equipo, o null si está lista. */
+    const getPrintIssue = (template: PrintTemplateOption): string | null => {
+        if (!isThermalTemplate(template)) return null
+
+        const layout = getTemplateThermalLayout(template)
+        if (!layout.ok) return layout.message
+
+        if (printerConfig.transport === 'webusb') {
+            if (!webUsbSupported) return 'WebUSB requiere Chrome o Edge compatible'
+            return webUsbConnection ? null : 'Conecta la impresora por WebUSB'
+        }
+
+        if (agentOnline === null) return 'Verificando agente local'
+        if (agentOnline === false) return 'Instala o inicia el agente local'
+        if (!printerDetected) return 'Conecta la impresora USB'
+        if (agentNeedsUpdate || !agentSupportsJobMetadata) {
+            return `Actualiza el agente local a la version ${PRINT_AGENT_VERSION}`
+        }
+        return null
+    }
+    const selectedPrintIssue = selectedTemplate ? getPrintIssue(selectedTemplate) : null
 
     const resetSearchResults = useCallback(() => {
         setSelectedIds([])
@@ -794,22 +842,20 @@ export function PrintClient({
         if (keepSearch) void runSearch(nextDocumentType)
     }, [documentType, hasSearched, resetSearchResults, runSearch, textFilter])
 
-    // Las plantillas estándar acumulan sus hojas en browserSheets para abrir un solo diálogo al final de la cola.
-    const handlePrintProduct = async (
+    // Única fuente de las imágenes: la vista previa muestra exactamente lo que se imprime.
+    const renderProductSheets = async (
+        template: PrintTemplateOption,
         product: GenerateProduct,
-        runtimeOverrides: PrintRuntimeOverrides,
-        browserSheets: BrowserPrintSheet[],
-    ): Promise<boolean> => {
-        if (!selectedTemplate) return false
-        const printCopies = normalizePrintCopyCount(runtimeOverrides.copies ?? copies)
-        const usesExternalRows = selectedTemplateUsesExternalRows || product.is_external === true
-        const catalogTarget = usesExternalRows ? null : getCatalogTargetForPrint(selectedTemplate, product)
+        options: { ofNumber?: string | null; highResolution: boolean },
+    ): Promise<RenderedLabelSheet[]> => {
+        const usesExternalRows = isExternalTemplateDataSource(template.data_source) || product.is_external === true
+        const catalogTarget = usesExternalRows ? null : getCatalogTargetForPrint(template, product)
         if (!usesExternalRows && !catalogTarget) {
             throw new Error('No fue posible identificar la entidad de catálogo para imprimir.')
         }
 
         const elements: Array<Record<string, unknown> & DocumentQrTemplateElement> = (() => {
-            try { return JSON.parse(selectedTemplate.elements_json || '[]') }
+            try { return JSON.parse(template.elements_json || '[]') }
             catch { return [] }
         })()
 
@@ -830,7 +876,7 @@ export function PrintClient({
         if (usesExternalRows) {
             updatedProduct = {
                 ...product,
-                ...buildPrintRuntimeValues({ ofNumber: runtimeOverrides.ofNumber }),
+                ...buildPrintRuntimeValues({ ofNumber: options.ofNumber }),
             }
         } else if (catalogTarget?.scope === 'sku') {
             const engineResult = evaluateProductRules(product as unknown as Parameters<typeof evaluateProductRules>[0], rules as unknown as Parameters<typeof evaluateProductRules>[1])
@@ -847,85 +893,94 @@ export function PrintClient({
                 final_name_es: finalNameEs,
                 final_name_en: finalNameEn,
                 zone_home_en: zoneEn || undefined,
-                ...buildPrintRuntimeValues({ ofNumber: runtimeOverrides.ofNumber }),
+                ...buildPrintRuntimeValues({ ofNumber: options.ofNumber }),
             }
         } else {
             const zoneEn = await resolveZoneHomeEnForPrintAction(product.zone_home as string | null | undefined)
             updatedProduct = {
                 ...product,
                 zone_home_en: zoneEn || undefined,
-                ...buildPrintRuntimeValues({ ofNumber: runtimeOverrides.ofNumber }),
+                ...buildPrintRuntimeValues({ ofNumber: options.ofNumber }),
             }
         }
 
         const labelBoxProducts = catalogTarget?.scope === 'sku'
             ? expandLabelBoxProducts(updatedProduct)
             : [updatedProduct]
-        const hasLabelBoxSet = labelBoxProducts.some(labelBoxProduct => labelBoxProduct._labelBoxTotal !== null)
-        const widthPx = Math.round((selectedTemplate.width_mm || 200) * PIXELS_PER_MM)
-        const heightPx = Math.round((selectedTemplate.height_mm || 100) * PIXELS_PER_MM)
+        const widthPx = Math.round((template.width_mm || 200) * PIXELS_PER_MM)
+        const heightPx = Math.round((template.height_mm || 100) * PIXELS_PER_MM)
+        const sheets: RenderedLabelSheet[] = []
 
-        if (requiresAgent) {
-            if (!thermalLayout?.ok) {
-                throw new Error(thermalLayout?.message || 'La plantilla no tiene una salida 3nStar valida')
+        for (const labelBoxProduct of labelBoxProducts) {
+            const productWithDocumentQr = usesExternalRows
+                ? labelBoxProduct
+                : await attachResolvedDocumentQrUrls(labelBoxProduct as GenerateProduct, elements)
+            const hydrated = await hydrateTemplateElements(elements, productWithDocumentQr, assetMap)
+            const response = await fetch('/api/print', {
+                method: 'POST',
+                signal: getTimeoutSignal(PRINT_RENDER_TIMEOUT_MS),
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    templateId: template.id,
+                    productId: usesExternalRows || catalogTarget?.scope === 'sku' ? product.id : null,
+                    catalogTarget,
+                    isExternalSource: usesExternalRows,
+                    ...(!usesExternalRows ? { runtimeValues: getTemplateRenderRuntimeValues(labelBoxProduct) } : {}),
+                    format: 'jpg',
+                    highResolution: options.highResolution,
+                    elements: hydrated,
+                    width: widthPx,
+                    height: heightPx,
+                    templateFontFamily: template.template_font_family,
+                    copies: 1,
+                }),
+            })
+            .catch((err: unknown) => {
+                throw new Error(getPrintRequestError(err, `La generacion de imagen para ${product.code} tardo demasiado.`))
+            })
+
+            if (!response.ok) {
+                const payload = await response.json().catch(() => null)
+                throw new Error(payload?.error || `Error al generar imagen para ${product.code}`)
             }
-            if (usesLocalAgent && !agentSupportsJobMetadata) {
-                throw new Error(`Actualiza el agente local a la version ${PRINT_AGENT_VERSION} para imprimir con tamanos de etiqueta.`)
+
+            const blob = await response.blob()
+            if (!blob || blob.size <= 0) {
+                throw new Error(`Imagen vacia para ${product.code}`)
             }
-            if (usesWebUsb && !webUsbConnection) {
-                throw new Error('Conecta la impresora por WebUSB antes de imprimir.')
-            }
 
-            const preparedJobs: Array<{ blob: Blob; outputName: string }> = []
+            sheets.push({
+                blob,
+                outputName: appendLabelBoxSuffix(product.code || 'etiqueta', labelBoxProduct),
+                boxIndex: typeof labelBoxProduct._labelBoxIndex === 'number' ? labelBoxProduct._labelBoxIndex : null,
+                boxTotal: typeof labelBoxProduct._labelBoxTotal === 'number' ? labelBoxProduct._labelBoxTotal : null,
+            })
+        }
 
-            for (const labelBoxProduct of labelBoxProducts) {
-                const productWithDocumentQr = usesExternalRows
-                    ? labelBoxProduct
-                    : await attachResolvedDocumentQrUrls(labelBoxProduct as GenerateProduct, elements)
-                const hydrated = await hydrateTemplateElements(elements, productWithDocumentQr, assetMap)
-                const outputName = appendLabelBoxSuffix(product.code || 'etiqueta', labelBoxProduct)
-                const imageResponse = await fetch('/api/print', {
-                    method: 'POST',
-                    signal: getTimeoutSignal(PRINT_RENDER_TIMEOUT_MS),
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        templateId: selectedTemplate.id,
-                        productId: usesExternalRows || catalogTarget?.scope === 'sku' ? product.id : null,
-                        catalogTarget,
-                        isExternalSource: usesExternalRows,
-                        ...(!usesExternalRows ? { runtimeValues: getTemplateRenderRuntimeValues(labelBoxProduct) } : {}),
-                        format: 'jpg',
-                        elements: hydrated,
-                        width: widthPx,
-                        height: heightPx,
-                        templateFontFamily: selectedTemplate.template_font_family,
-                        copies: 1,
-                    }),
-                })
-                .catch((err: unknown) => {
-                    throw new Error(getPrintRequestError(err, `La generacion de imagen para ${product.code} tardo demasiado.`))
-                })
+        return sheets
+    }
 
-                if (!imageResponse.ok) {
-                    const payload = await imageResponse.json().catch(() => null)
-                    throw new Error(payload?.error || `Error al generar imagen para ${product.code}`)
-                }
+    // Las plantillas estándar acumulan sus hojas en browserSheets para abrir un solo diálogo al final de la cola.
+    const sendProductSheets = async (
+        template: PrintTemplateOption,
+        product: GenerateProduct,
+        sheets: RenderedLabelSheet[],
+        runtimeOverrides: PrintRuntimeOverrides,
+        browserSheets: BrowserPrintSheet[],
+    ): Promise<void> => {
+        const printCopies = normalizePrintCopyCount(runtimeOverrides.copies ?? copies)
 
-                const blob = await imageResponse.blob()
-                if (!blob || blob.size <= 0) {
-                    throw new Error(`Imagen vacia para ${product.code}`)
-                }
-
-                preparedJobs.push({ blob, outputName })
-            }
+        if (isThermalTemplate(template)) {
+            const layout = getTemplateThermalLayout(template)
+            if (!layout.ok) throw new Error(layout.message)
 
             const sendPreparedJob = async (
-                job: { blob: Blob; outputName: string },
+                job: RenderedLabelSheet,
                 printCopies: number
             ) => {
                 const colorMode = getSavedPrintColorMode()
 
-                if (usesWebUsb) {
+                if (printerConfig.transport === 'webusb') {
                     if (!webUsbConnection) {
                         throw new Error('Conecta la impresora por WebUSB antes de imprimir.')
                     }
@@ -933,17 +988,17 @@ export function PrintClient({
                     const tspl = await convertImageBlobToTspl(job.blob, {
                         copies: printCopies,
                         colorMode,
-                        mediaWidthMm: thermalLayout.mediaWidthMm,
-                        mediaLengthMm: thermalLayout.mediaLengthMm,
-                        mediaGapMm: thermalLayout.mediaGapMm,
-                        rotation: thermalLayout.rotation,
+                        mediaWidthMm: layout.mediaWidthMm,
+                        mediaLengthMm: layout.mediaLengthMm,
+                        mediaGapMm: layout.mediaGapMm,
+                        rotation: layout.rotation,
                     })
                     await sendWebUsbPrintJob(webUsbConnection, tspl.bytes)
                     void recordPrintActivity({
                         status: 'accepted',
                         transport: 'webusb',
                         copies: printCopies,
-                        templateId: selectedTemplate.id,
+                        templateId: template.id,
                         productId: product.id,
                         ofNumber: runtimeOverrides.ofNumber,
                     })
@@ -956,11 +1011,11 @@ export function PrintClient({
                 formData.append('colorMode', colorMode)
                 formData.append('job', JSON.stringify({
                     printTarget: PRINT_TARGET_3NSTAR,
-                    designWidthMm: selectedTemplate.width_mm,
-                    designHeightMm: selectedTemplate.height_mm,
-                    mediaWidthMm: thermalLayout.mediaWidthMm,
-                    mediaLengthMm: thermalLayout.mediaLengthMm,
-                    mediaGapMm: thermalLayout.mediaGapMm,
+                    designWidthMm: template.width_mm,
+                    designHeightMm: template.height_mm,
+                    mediaWidthMm: layout.mediaWidthMm,
+                    mediaLengthMm: layout.mediaLengthMm,
+                    mediaGapMm: layout.mediaGapMm,
                 }))
 
                 const agentResponse = await fetch(`${normalizedAgentUrl}/print`, {
@@ -981,72 +1036,139 @@ export function PrintClient({
                     status: 'accepted',
                     transport: 'local_agent',
                     copies: printCopies,
-                    templateId: selectedTemplate.id,
+                    templateId: template.id,
                     productId: product.id,
                     ofNumber: runtimeOverrides.ofNumber,
                 })
             }
 
-            for (const preparedJob of preparedJobs) {
+            for (const preparedJob of sheets) {
                 await sendPreparedJob(preparedJob, printCopies)
             }
 
-            return true
+            return
         }
 
-        const renderedSheets: Blob[] = []
-
-        for (const labelBoxProduct of labelBoxProducts) {
-            const productWithDocumentQr = usesExternalRows
-                ? labelBoxProduct
-                : await attachResolvedDocumentQrUrls(labelBoxProduct as GenerateProduct, elements)
-            const hydrated = await hydrateTemplateElements(elements, productWithDocumentQr, assetMap)
-
-            const response = await fetch('/api/print', {
-                method: 'POST',
-                signal: getTimeoutSignal(PRINT_RENDER_TIMEOUT_MS),
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    templateId: selectedTemplate.id,
-                    productId: usesExternalRows || catalogTarget?.scope === 'sku' ? product.id : null,
-                    catalogTarget,
-                    isExternalSource: usesExternalRows,
-                    ...(!usesExternalRows ? { runtimeValues: getTemplateRenderRuntimeValues(labelBoxProduct) } : {}),
-                    format: 'jpg',
-                    highResolution: true,
-                    elements: hydrated,
-                    width: widthPx,
-                    height: heightPx,
-                    templateFontFamily: selectedTemplate.template_font_family,
-                    copies: 1,
-                }),
-            })
-            .catch((err: unknown) => {
-                throw new Error(getPrintRequestError(err, `La generacion del documento para ${product.code} tardo demasiado.`))
-            })
-
-            if (!response.ok) {
-                const payload = await response.json().catch(() => null)
-                throw new Error(payload?.error || `Error al generar documento para ${product.code}`)
-            }
-
-            const blob = await response.blob()
-            if (!blob || blob.size <= 0) {
-                throw new Error(`Documento vacío para ${product.code}`)
-            }
-
-            renderedSheets.push(blob)
-        }
-
-        if (hasLabelBoxSet) {
+        if (sheets.some(sheet => sheet.boxTotal !== null)) {
             // Juegos completos: caja 1, caja 2, caja 1, caja 2...
             for (let setIndex = 0; setIndex < printCopies; setIndex += 1) {
-                browserSheets.push(...renderedSheets.map(blob => ({ blob, copies: 1 })))
+                browserSheets.push(...sheets.map(({ blob }) => ({ blob, copies: 1 })))
             }
         } else {
-            browserSheets.push(...renderedSheets.map(blob => ({ blob, copies: printCopies })))
+            browserSheets.push(...sheets.map(({ blob }) => ({ blob, copies: printCopies })))
         }
+    }
 
+    const loadPreview = (job: PreviewJob) => {
+        const { record, template, usesOfNumber } = job
+        const hasRealOfNumber = usesOfNumber && isValidOfNumber(job.ofNumber)
+        const ofNumber = usesOfNumber ? (hasRealOfNumber ? job.ofNumber : PREVIEW_OF_NUMBER) : null
+
+        renderedPreviewRef.current = null
+        setPreviewJob(job)
+        void openPreview({
+            title: record.code,
+            description: record.final_name_es || '',
+            note: usesOfNumber && !hasRealOfNumber
+                ? `La OF ${PREVIEW_OF_NUMBER} es de ejemplo; escribe la real para imprimir.`
+                : null,
+        }, async () => {
+            const sheets = await renderProductSheets(template, record, {
+                ofNumber,
+                highResolution: !isThermalTemplate(template),
+            })
+            renderedPreviewRef.current = {
+                recordId: record.id,
+                templateId: template.id,
+                ofNumber: hasRealOfNumber ? ofNumber : null,
+                renderedAt: Date.now(),
+                sheets,
+            }
+            return sheets.map(sheet => ({
+                blob: sheet.blob,
+                caption: sheet.boxTotal !== null ? `Caja ${sheet.boxIndex} de ${sheet.boxTotal}` : null,
+            }))
+        })
+    }
+
+    const handlePreviewRecord = (record: GenerateProduct, templateId: string) => {
+        const template = templatesById.get(templateId)
+        if (!template) return
+
+        loadPreview({
+            record,
+            template,
+            usesOfNumber: templateUsesPrintRuntimeVariable(template.elements_json, PRINT_RUNTIME_VARIABLE_KEYS.ofNumber),
+            ofNumber: '',
+            copies: normalizePrintCopyCount(copies),
+        })
+    }
+
+    const handlePreviewOfNumberChange = (value: string) => {
+        if (!previewJob) return
+        const nextJob = { ...previewJob, ofNumber: normalizeOfNumberInput(value) }
+        // Con la OF completa se genera la etiqueta definitiva, que es la misma que se imprime.
+        if (isValidOfNumber(nextJob.ofNumber) && nextJob.ofNumber !== previewJob.ofNumber) loadPreview(nextJob)
+        else setPreviewJob(nextJob)
+    }
+
+    /** Devuelve las hojas de la vista previa solo si corresponden exactamente a lo que se va a imprimir. */
+    const getReusablePreviewSheets = (job: PreviewJob): RenderedLabelSheet[] | null => {
+        const rendered = renderedPreviewRef.current
+        if (!rendered) return null
+
+        const matchesJob = rendered.recordId === job.record.id &&
+            rendered.templateId === job.template.id &&
+            rendered.ofNumber === (job.usesOfNumber ? job.ofNumber : null)
+        const showsDatetime = templateUsesPrintRuntimeVariable(job.template.elements_json, PRINT_RUNTIME_VARIABLE_KEYS.printDatetime)
+        const isStale = showsDatetime && Date.now() - rendered.renderedAt > PREVIEW_DATETIME_MAX_AGE_MS
+
+        return matchesJob && !isStale ? rendered.sheets : null
+    }
+
+    const previewPrintIssue = previewJob
+        ? recordRowStates.get(previewJob.record.id)?.recordIssue ??
+            getPrintIssue(previewJob.template) ??
+            (previewJob.usesOfNumber && !isValidOfNumber(previewJob.ofNumber) ? 'Escribe la OF de 4 dígitos para imprimir' : null)
+        : null
+
+    const printFromPreview = async () => {
+        if (!previewJob || previewPrintIssue || isPrinting) return
+        const { record, template, usesOfNumber } = previewJob
+        const ofNumber = usesOfNumber ? previewJob.ofNumber : null
+
+        setIsPrinting(true)
+        try {
+            const sheets = getReusablePreviewSheets(previewJob) ?? await renderProductSheets(template, record, {
+                ofNumber,
+                highResolution: !isThermalTemplate(template),
+            })
+            const browserSheets: BrowserPrintSheet[] = []
+            await sendProductSheets(template, record, sheets, { ofNumber, copies: previewJob.copies }, browserSheets)
+            closePreview()
+            if (browserSheets.length > 0) await printBrowserSheets(template, browserSheets)
+            toast.success(`${record.code}: ${previewJob.copies} impresion(es) ${browserSheets.length > 0 ? 'enviada(s) al dialogo de impresion' : 'enviada(s)'}`)
+        } catch (err: unknown) {
+            toast.error((err as Error)?.message || 'No se pudo imprimir')
+        } finally {
+            setIsPrinting(false)
+        }
+    }
+
+    const handlePrintProduct = async (
+        product: GenerateProduct,
+        runtimeOverrides: PrintRuntimeOverrides,
+        browserSheets: BrowserPrintSheet[],
+    ): Promise<boolean> => {
+        if (!selectedTemplate) return false
+        const printIssue = getPrintIssue(selectedTemplate)
+        if (printIssue) throw new Error(printIssue)
+
+        const sheets = await renderProductSheets(selectedTemplate, product, {
+            ofNumber: runtimeOverrides.ofNumber,
+            highResolution: !requiresAgent,
+        })
+        await sendProductSheets(selectedTemplate, product, sheets, runtimeOverrides, browserSheets)
         return true
     }
 
@@ -1087,10 +1209,7 @@ export function PrintClient({
 
         if (!requiresAgent && browserSheets.length > 0) {
             try {
-                await printSheetsInBrowser(browserSheets, {
-                    widthMm: Number(selectedTemplate.width_mm) || 200,
-                    heightMm: Number(selectedTemplate.height_mm) || 100,
-                })
+                await printBrowserSheets(selectedTemplate, browserSheets)
             } catch (err: unknown) {
                 const message = (err as Error)?.message || 'No se pudo abrir el dialogo de impresion'
                 setPrintItems(prev => prev.map(p => p.status === 'done' ? { ...p, status: 'error', error: message } : p))
@@ -1570,7 +1689,7 @@ export function PrintClient({
                             <p>Hay más registros de proyectos que coinciden. Escribe un término más específico.</p>
                         )}
                         {unavailableCount > 0 && (
-                            <p>{unavailableCount} registro(s) no se pueden imprimir en esta tanda; pasa el cursor sobre la fila para ver el motivo.</p>
+                            <p>{unavailableCount} registro(s) no se pueden imprimir en esta tanda; el motivo aparece debajo del nombre.</p>
                         )}
                     </div>
                 )}
@@ -1580,9 +1699,29 @@ export function PrintClient({
                     selectedIds={selectedIds}
                     onToggle={toggleRecordSelection}
                     onToggleAll={toggleAllCompatibleRecords}
+                    onPreview={handlePreviewRecord}
                 />
                 </>
             )}
+
+            <PrintPreviewDialog
+                preview={preview}
+                onClose={() => { if (!isPrinting) closePreview() }}
+                actions={previewJob && (
+                    <PrintPreviewActions
+                        ofNumber={previewJob.usesOfNumber ? previewJob.ofNumber : null}
+                        sizeLabel={formatPrintSizeCm(previewJob.template)}
+                        copies={previewJob.copies}
+                        maxCopies={MAX_PRINT_COPIES}
+                        issue={previewPrintIssue}
+                        disabled={preview.loading || preview.error !== null}
+                        printing={isPrinting}
+                        onOfNumberChange={handlePreviewOfNumberChange}
+                        onCopiesChange={(value) => setPreviewJob({ ...previewJob, copies: parsePrintCopyCount(value) })}
+                        onPrint={() => { void printFromPreview() }}
+                    />
+                )}
+            />
 
             {/* Sticky footer with print button */}
             {selectedIds.length > 0 && selectedTemplate && (
@@ -1605,14 +1744,8 @@ export function PrintClient({
                                         <XCircle className="w-3 h-3" />
                                         {warnings.filter(w => w.issues.length > 0).length} con datos incompletos
                                     </p>
-                                ) : requiresAgent && thermalLayout?.ok !== true ? (
-                                    <p className="text-xs text-amber-600 mt-0.5">{thermalLayout?.message || 'Configura la salida 3nStar'}</p>
-                                ) : localAgentPrintIssueMessage ? (
-                                    <p className="text-xs text-amber-600 mt-0.5">{localAgentPrintIssueMessage}</p>
-                                ) : usesWebUsb && !webUsbSupported ? (
-                                    <p className="text-xs text-amber-600 mt-0.5">WebUSB requiere Chrome o Edge compatible</p>
-                                ) : usesWebUsb && !webUsbConnection ? (
-                                    <p className="text-xs text-amber-600 mt-0.5">Conecta la impresora por WebUSB</p>
+                                ) : selectedPrintIssue ? (
+                                    <p className="text-xs text-amber-600 mt-0.5">{selectedPrintIssue}</p>
                                 ) : !requiresAgent && documentType === 'label' ? (
                                     <p className="text-xs text-amber-600 mt-0.5">
                                         Esta etiqueta no está configurada para la 3nStar: se abrirá el diálogo de impresión del sistema
@@ -1637,20 +1770,10 @@ export function PrintClient({
                                 disabled={
                                     isPrinting ||
                                     selectedProducts.length === 0 ||
-                                    !canPrintSelected
+                                    selectedPrintIssue !== null
                                 }
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
-                                title={
-                                    requiresAgent && thermalLayout?.ok !== true
-                                        ? thermalLayout?.message
-                                        : localAgentPrintIssueMessage
-                                        ? localAgentPrintIssueMessage
-                                        : usesWebUsb && !webUsbSupported
-                                        ? 'WebUSB requiere Chrome o Edge compatible'
-                                        : usesWebUsb && !webUsbConnection
-                                        ? 'Conecta la impresora por WebUSB antes de imprimir'
-                                        : undefined
-                                }
+                                title={selectedPrintIssue ?? undefined}
                             >
                                 <Printer className="w-4 h-4 mr-2" />
                                 Imprimir ({selectedIds.length})
