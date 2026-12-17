@@ -8,13 +8,18 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table'
+import { Eye } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
 import type { GenerateProduct } from '@/components/generate/GenerateProductTable'
 
 export type PrintRecordRowState = {
+    templateId: string | null
     sizeLabel: string | null
     disabledReason: string | null
+    /** Problema propio del registro; no incluye "usa otra plantilla", que solo afecta a la tanda. */
+    recordIssue: string | null
 }
 
 interface PrintRecordTableProps {
@@ -23,6 +28,7 @@ interface PrintRecordTableProps {
     selectedIds: string[]
     onToggle: (id: string) => void
     onToggleAll: () => void
+    onPreview: (record: GenerateProduct, templateId: string) => void
 }
 
 function getRecordText(record: GenerateProduct, key: string): string {
@@ -47,7 +53,7 @@ function RecordCode({ code }: { code: string }) {
     ))
 }
 
-export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, onToggleAll }: PrintRecordTableProps) {
+export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, onToggleAll, onPreview }: PrintRecordTableProps) {
     const selectableRecords = records.filter((record) => !rowStates.get(record.id)?.disabledReason)
     const allSelected = selectableRecords.length > 0 && selectableRecords.every((record) => selectedIds.includes(record.id))
     const someSelected = records.some((record) => selectedIds.includes(record.id))
@@ -69,6 +75,7 @@ export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, on
                         <TableHead className="w-28 px-2 @5xl:w-36">Color</TableHead>
                         <TableHead className="w-[7.5rem] px-2">Marca</TableHead>
                         <TableHead className="w-28 px-2">Tamaño</TableHead>
+                        <TableHead className="w-14 px-2"><span className="sr-only">Vista previa</span></TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -76,6 +83,7 @@ export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, on
                         const state = rowStates.get(record.id)
                         const isSelected = selectedIds.includes(record.id)
                         const disabledReason = state?.disabledReason ?? null
+                        const previewTemplateId = state?.templateId ?? null
                         const isDisabled = Boolean(disabledReason) && !isSelected
 
                         return (
@@ -114,6 +122,20 @@ export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, on
                                 </TableCell>
                                 <TableCell className={cn(TEXT_CELL_CLASS, 'whitespace-nowrap')}>
                                     {state?.sizeLabel ?? '—'}
+                                </TableCell>
+                                <TableCell className="px-2 text-center">
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        disabled={!previewTemplateId}
+                                        onClick={() => { if (previewTemplateId) onPreview(record, previewTemplateId) }}
+                                        aria-label={`Ver vista previa de ${record.code}`}
+                                        title="Ver vista previa"
+                                        className="text-slate-500 hover:text-indigo-600"
+                                    >
+                                        <Eye className="w-4 h-4" />
+                                    </Button>
                                 </TableCell>
                             </TableRow>
                         )
