@@ -27,6 +27,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  formatTransferDate as formatDate,
+  formatTransferQuantity as formatNumber,
+  renderTransferRequestSheet,
+  TRANSFER_REQUEST_SHEET_STYLES,
+  transferRequestFileName,
+  type TransferRequestSheetData,
+} from '@/lib/sap/transferRequestSheet'
 
 type TransferRequestDefaults = {
   cardCode: string
@@ -433,23 +441,6 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T
 }
 
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat('es-CO', { maximumFractionDigits: 4 }).format(value)
-}
-
-function formatDate(value: string | null): string {
-  if (!value) return 'Sin fecha'
-  const dateOnly = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (dateOnly) return `${dateOnly[3]}/${dateOnly[2]}/${dateOnly[1]}`
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return value
-  return new Intl.DateTimeFormat('es-CO', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'America/Bogota',
-  }).format(parsed)
-}
-
 function statusLabel(status: OperationSummary['operationStatus']): string {
   return {
     pending: 'Pendiente',
@@ -514,6 +505,26 @@ function responsibleFromOperation(operation: OperationSummary): ResponsibleSnaps
   const email = typeof responsible.email === 'string' ? responsible.email.trim() : ''
   if (!email) return null
   return { email, role: typeof responsible.role === 'string' ? responsible.role : null }
+}
+
+function sheetDataFromDetail({ operation, request }: RequestDetail): TransferRequestSheetData {
+  return {
+    documentNumber: request.docNum ?? request.docEntry,
+    documentDate: request.docDate,
+    sourceWarehouse: request.fromWarehouse || operation.sourceWarehouse,
+    destinationWarehouse: request.toWarehouse || operation.destinationWarehouse,
+    requestedBy: operation.actorEmail,
+    responsible: responsibleFromOperation(operation)?.email ?? null,
+    contactPerson: request.contactPerson,
+    comment: request.businessComment || operation.businessComment,
+    lines: request.lines.map(line => ({
+      itemCode: line.itemCode,
+      itemDescription: line.itemDescription,
+      unitOfMeasure: line.unitOfMeasure,
+      quantity: line.quantity,
+      transferType: line.transferType,
+    })),
+  }
 }
 
 function getLineClientError(line: DraftLine): string | null {
@@ -1111,11 +1122,15 @@ export default function TransferRequestsClient() {
     ? selectedDetail.request.lines.reduce((total, line) => total + line.quantity, 0)
     : 0
 
+  const sheetHtml = useMemo(
+    () => selectedDetail ? renderTransferRequestSheet(sheetDataFromDetail(selectedDetail)) : '',
+    [selectedDetail],
+  )
+
   const printTransferRequest = useCallback(() => {
     if (!selectedDetail) return
     const oldTitle = document.title
-    const date = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }).replaceAll('-', '')
-    document.title = `Solicitud de traslado_${date}_${selectedDetail.request.docNum ?? selectedDetail.request.docEntry}`
+    document.title = transferRequestFileName(selectedDetail.request.docNum ?? selectedDetail.request.docEntry)
     window.print()
     document.title = oldTitle
   }, [selectedDetail])
@@ -1125,13 +1140,12 @@ export default function TransferRequestsClient() {
     setDownloading(true)
     setDetailError(null)
     try {
-      const response = await fetch('/api/engineering/sap-operations/transfer-requests/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(selectedDetail) })
+      const response = await fetch('/api/engineering/sap-operations/transfer-requests/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sheetDataFromDetail(selectedDetail)) })
       if (!response.ok) throw new Error('No fue posible generar el PDF de la solicitud.')
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
       link.href = url
-      const date = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }).replaceAll('-', '')
-      link.download = `Solicitud de traslado_${date}_${selectedDetail.request.docNum ?? selectedDetail.request.docEntry}.pdf`
+      link.download = `${transferRequestFileName(selectedDetail.request.docNum ?? selectedDetail.request.docEntry)}.pdf`
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (error) {
@@ -1362,75 +1376,14 @@ export default function TransferRequestsClient() {
       ) : null}
       </div>
       {selectedDetail ? (
-        <section data-transfer-print-sheet className="hidden" aria-hidden="true">
-          <div className="transfer-print-sheet">
-            <header className="transfer-print-header">
-              <div>
-                <div className="transfer-print-brand">FIRPLAK</div>
-                <div className="transfer-print-company">Firplak S.A.</div>
-              </div>
-              <div className="transfer-print-destination"><strong>Almacén de entrada:</strong> {selectedDetail.request.toWarehouse || selectedDetail.operation.destinationWarehouse || '-'}</div>
-              <div className="transfer-print-title-block">
-                <h1>Solicitud de traslado</h1>
-                <div className="transfer-print-document-data">
-                  <div><span>Almacén de salida</span><strong>{selectedDetail.request.fromWarehouse || selectedDetail.operation.sourceWarehouse || '-'}</strong></div>
-                  <div><span>Número de documento</span><strong>{selectedDetail.request.docNum ? `#${selectedDetail.request.docNum}` : '-'}</strong></div>
-                  <div><span>Fecha de entrega</span><strong>{formatDate(selectedDetail.request.docDate)}</strong></div>
-                </div>
-              </div>
-            </header>
-
-            <div className="transfer-print-meta">
-              <span><strong>Solicitó:</strong> {selectedDetail.operation.actorEmail || 'No registrado'}</span>
-              <span><strong>Responsable:</strong> {detailResponsible?.email || 'No registrado'}</span>
-              <span><strong>Contacto SAP:</strong> {selectedDetail.request.contactPerson ?? '-'}</span>
-            </div>
-
-            <table className="transfer-print-table">
-              <thead><tr><th>#</th><th>Artículo / descripción</th><th>UND</th><th>Cant.</th><th>Tipo</th></tr></thead>
-              <tbody>{selectedDetail.request.lines.map((line, index) => <tr key={`print-${line.lineNumber}-${line.itemCode}`}><td>{index + 1}</td><td><strong>{line.itemCode}</strong>{line.itemDescription ? <span>{line.itemDescription}</span> : null}</td><td>{line.unitOfMeasure || '-'}</td><td>{formatNumber(line.quantity)}</td><td>{line.transferType || '-'}</td></tr>)}</tbody>
-            </table>
-
-            <footer className="transfer-print-footer">
-              <div className="transfer-print-total"><strong>Total:</strong><span>{formatNumber(detailTotalQuantity)}</span></div>
-              <div className="transfer-print-comment"><strong>Comentarios</strong><span>{selectedDetail.request.businessComment || selectedDetail.operation.businessComment || 'Sin comentario'}</span></div>
-            </footer>
-          </div>
-        </section>
+        <section data-transfer-print-sheet className="hidden" aria-hidden="true" dangerouslySetInnerHTML={{ __html: sheetHtml }} />
       ) : null}
       {selectedDetail ? <style>{`@page { size: letter portrait; margin: 12mm; }
         @media print {
           body * { visibility: hidden; }
           [data-transfer-print-sheet], [data-transfer-print-sheet] * { visibility: visible !important; }
           [data-transfer-print-sheet] { display: block !important; position: absolute; left: 0; top: 0; width: 100%; }
-          .transfer-print-sheet { box-sizing: border-box; color: #1f3442; font-family: Arial, sans-serif; font-size: 9pt; line-height: 1.22; max-width: 192mm; }
-          .transfer-print-header { align-items: end; border-bottom: 1px solid #79b8df; display: grid; gap: 5mm; grid-template-columns: .82fr .62fr 1.65fr; padding-bottom: 3mm; }
-          .transfer-print-brand { color: #294a5c; font-size: 24pt; font-weight: 500; letter-spacing: .06em; line-height: 1; }
-          .transfer-print-company { font-size: 10pt; font-weight: 700; margin-top: 3mm; }
-          .transfer-print-title-block h1 { border-left: 3mm solid #f4b000; color: #12202b; font-size: 16pt; line-height: 1.05; margin: 0 0 3mm; padding-left: 3mm; }
-          .transfer-print-document-data { display: grid; gap: 2mm; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-          .transfer-print-document-data span { color: #6f8290; display: block; font-size: 7.5pt; }
-          .transfer-print-document-data strong { color: #14232e; display: block; font-size: 9pt; margin-top: 1mm; }
-          .transfer-print-destination { align-self: end; color: #13222c; font-size: 9pt; line-height: 1.2; padding-bottom: 1mm; }
-          .transfer-print-meta { color: #526673; display: flex; flex-wrap: wrap; font-size: 7.5pt; gap: 1mm 5mm; margin: 2mm 0; }
-          .transfer-print-meta strong { color: #263b48; }
-          .transfer-print-table { border-collapse: collapse; table-layout: fixed; width: 100%; }
-          .transfer-print-table th { background: #f4f7f8; border-bottom: 1px solid #3e9dd5; color: #314957; font-size: 7.5pt; font-weight: 700; padding: 1.4mm 1.2mm; text-align: left; }
-          .transfer-print-table td { border-bottom: 1px dotted #79b8df; padding: 1.25mm 1.2mm; vertical-align: top; word-break: break-word; }
-          .transfer-print-table th:nth-child(1), .transfer-print-table td:nth-child(1) { text-align: center; width: 5%; }
-          .transfer-print-table th:nth-child(2), .transfer-print-table td:nth-child(2) { width: 72%; }
-          .transfer-print-table th:nth-child(3), .transfer-print-table td:nth-child(3) { width: 5%; }
-          .transfer-print-table th:nth-child(4), .transfer-print-table td:nth-child(4) { text-align: right; width: 8%; }
-          .transfer-print-table th:nth-child(5), .transfer-print-table td:nth-child(5) { width: 10%; }
-          .transfer-print-table td:nth-child(2) strong { display: inline; font-size: 8.5pt; }
-          .transfer-print-table td:nth-child(2) span { color: #526673; display: inline; font-size: 7.5pt; margin-left: 2mm; }
-          .transfer-print-footer { display: grid; grid-template-columns: 5% 72% 5% 8% 10%; margin-top: 1.5mm; }
-          .transfer-print-total { border-bottom: 1px solid #3e9dd5; font-size: 9pt; grid-column: 4; padding: 1.25mm 1.2mm; text-align: right; }
-          .transfer-print-total strong { display: block; font-size: 7.5pt; }
-          .transfer-print-total span { display: block; font-size: 10pt; font-weight: 700; margin-top: .5mm; }
-          .transfer-print-comment { grid-column: 1 / -1; margin-top: 2mm; }
-          .transfer-print-comment strong { display: block; font-size: 8pt; margin-bottom: 1mm; }
-          .transfer-print-comment span { display: block; min-height: 4mm; white-space: pre-wrap; }
+          ${TRANSFER_REQUEST_SHEET_STYLES}
         }`}</style> : null}
     </div>
   )
