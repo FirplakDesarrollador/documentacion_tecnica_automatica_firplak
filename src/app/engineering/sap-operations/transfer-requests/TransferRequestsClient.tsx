@@ -503,6 +503,17 @@ function responsibleFromOperation(operation: OperationSummary): ResponsibleSnaps
   }
 }
 
+/** Líneas que se guardaron autorizando la solicitud aunque no hubiera disponible. */
+function hasSavedStockOverride(operation: OperationSummary, lineIndex: number, itemCode: string): boolean {
+  const overrides = operation.operationContext.stockOverrides
+  if (!Array.isArray(overrides)) return false
+  return overrides.some((entry: unknown) => {
+    if (!entry || typeof entry !== 'object') return false
+    const override = entry as Record<string, unknown>
+    return override.lineIndex === lineIndex && override.itemCode === itemCode
+  })
+}
+
 function sheetDataFromDetail({ operation, request }: RequestDetail): TransferRequestSheetData {
   return {
     documentNumber: request.docNum ?? request.docEntry,
@@ -1129,13 +1140,14 @@ export default function TransferRequestsClient() {
     const destinationWarehouseCode = selectedDetail.request.toWarehouse
       ?? selectedDetail.request.lines[0]?.warehouseCode
       ?? ''
-    const nextLines = selectedDetail.request.lines.map(line => ({
+    const nextLines = selectedDetail.request.lines.map((line, lineIndex) => ({
       ...createDraftLine(),
       item: { itemCode: line.itemCode, itemName: line.itemDescription || line.itemCode },
       quantity: String(line.quantity),
       transferType: transferTypeFromDocument(line.transferType),
       batchQuantities: Object.fromEntries(line.batchNumbers.map(batch => [batch.batchNumber, String(batch.quantity)])),
       selectedSerials: line.serialNumbers.map(serial => serial.systemSerialNumber),
+      allowZeroAvailable: hasSavedStockOverride(selectedDetail.operation, lineIndex, line.itemCode),
     }))
     const draftLines = nextLines
     const warehouseLabel = (code: string) => {
