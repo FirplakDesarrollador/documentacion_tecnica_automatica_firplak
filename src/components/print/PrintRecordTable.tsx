@@ -13,9 +13,7 @@ import { cn } from '@/lib/utils'
 import type { GenerateProduct } from '@/components/generate/GenerateProductTable'
 
 export type PrintRecordRowState = {
-    templateName: string | null
-    alternativeCount: number
-    isDraftTemplate: boolean
+    sizeLabel: string | null
     disabledReason: string | null
 }
 
@@ -32,14 +30,31 @@ function getRecordText(record: GenerateProduct, key: string): string {
     return typeof value === 'string' ? value : ''
 }
 
+// Todas las columnas comparten tipografía; solo el código se distingue, porque es el dato que se busca.
+const TEXT_CELL_CLASS = 'px-2 text-[13px] font-normal text-slate-600 whitespace-normal break-words'
+
+const CATALOG_CODE_PATTERN = /^[^-\s]+(?:-[^-\s]+){3}$/
+
+/** Con poco espacio, el código de catálogo se apila por segmentos (familia, referencia, versión, color). */
+function RecordCode({ code }: { code: string }) {
+    if (!CATALOG_CODE_PATTERN.test(code)) return <span className="[overflow-wrap:anywhere]">{code}</span>
+
+    const segments = code.split('-')
+    return segments.map((segment, index) => (
+        <span key={index} className="block whitespace-nowrap @5xl:inline">
+            {segment}{index < segments.length - 1 ? '-' : ''}
+        </span>
+    ))
+}
+
 export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, onToggleAll }: PrintRecordTableProps) {
     const selectableRecords = records.filter((record) => !rowStates.get(record.id)?.disabledReason)
     const allSelected = selectableRecords.length > 0 && selectableRecords.every((record) => selectedIds.includes(record.id))
     const someSelected = records.some((record) => selectedIds.includes(record.id))
 
     return (
-        <div className="overflow-x-auto bg-white border border-slate-200 rounded-xl">
-            <Table className="w-full table-fixed">
+        <div className="@container overflow-x-auto bg-white border border-slate-200 rounded-xl">
+            <Table className="w-full min-w-[44rem] table-fixed">
                 <TableHeader>
                     <TableRow className="bg-slate-50/80">
                         <TableHead className="w-10">
@@ -49,11 +64,11 @@ export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, on
                                 aria-label="Seleccionar todos los compatibles"
                             />
                         </TableHead>
-                        <TableHead className="w-44">Código</TableHead>
-                        <TableHead>Nombre / Descripción</TableHead>
-                        <TableHead className="w-40">Color</TableHead>
-                        <TableHead className="w-48">Origen</TableHead>
-                        <TableHead className="w-64">Plantilla</TableHead>
+                        <TableHead className="w-24 px-2 @5xl:w-48">Código</TableHead>
+                        <TableHead className="px-2">Nombre / Descripción</TableHead>
+                        <TableHead className="w-28 px-2 @5xl:w-36">Color</TableHead>
+                        <TableHead className="w-[7.5rem] px-2">Marca</TableHead>
+                        <TableHead className="w-28 px-2">Tamaño</TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -84,34 +99,21 @@ export function PrintRecordTable({ records, rowStates, selectedIds, onToggle, on
                                         aria-label={`Seleccionar ${record.code}`}
                                     />
                                 </TableCell>
-                                <TableCell className="font-mono font-semibold text-slate-800 text-sm whitespace-normal break-all">
-                                    {record.code}
+                                <TableCell className="px-2 font-mono font-semibold text-slate-800 text-sm whitespace-normal">
+                                    <RecordCode code={record.code} />
                                 </TableCell>
-                                <TableCell className="text-slate-600 text-sm whitespace-normal break-words">
+                                <TableCell className={TEXT_CELL_CLASS}>
                                     {record.final_name_es || <span className="text-slate-400 italic">Sin nombre</span>}
+                                    {isDisabled && <span className="mt-0.5 block text-xs text-amber-600">{disabledReason}</span>}
                                 </TableCell>
-                                <TableCell className="text-slate-500 text-xs font-medium uppercase whitespace-normal break-words">
+                                <TableCell className={cn(TEXT_CELL_CLASS, 'uppercase')}>
                                     {record.color_name || record.color_code || '—'}
                                 </TableCell>
-                                <TableCell className="text-slate-500 text-xs whitespace-normal break-words">
-                                    {getRecordText(record, 'print_origin') || '—'}
+                                <TableCell className={cn(TEXT_CELL_CLASS, 'uppercase')}>
+                                    {getRecordText(record, 'print_brand') || '—'}
                                 </TableCell>
-                                <TableCell className="text-xs whitespace-normal break-words">
-                                    {disabledReason && !isSelected ? (
-                                        <span className="text-amber-600">{disabledReason}</span>
-                                    ) : state?.templateName ? (
-                                        <span className="text-slate-700 font-medium">
-                                            {state.templateName}
-                                            {state.alternativeCount > 0 && (
-                                                <span className="ml-1 text-slate-400 font-normal">(+{state.alternativeCount} opción{state.alternativeCount > 1 ? 'es' : ''})</span>
-                                            )}
-                                            {state.isDraftTemplate && (
-                                                <span className="ml-1 text-amber-600 font-normal">· borrador</span>
-                                            )}
-                                        </span>
-                                    ) : (
-                                        <span className="text-slate-400">—</span>
-                                    )}
+                                <TableCell className={cn(TEXT_CELL_CLASS, 'whitespace-nowrap')}>
+                                    {state?.sizeLabel ?? '—'}
                                 </TableCell>
                             </TableRow>
                         )

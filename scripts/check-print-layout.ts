@@ -5,6 +5,7 @@ import {
   DEFAULT_MEDIA_GAP_MM,
   PRINT_TARGET_3NSTAR,
   PRINT_TARGET_STANDARD,
+  formatPrintSizeCm,
   normalizePrintTarget,
   resolveThermalPrintLayout,
   suggestThreeNStarMedia,
@@ -122,6 +123,16 @@ assert.equal(inverted.bytes[invertedStart + 1], 0b11111111)
 const pageCss = buildPrintPageCss({ widthMm: 100, heightMm: 50 })
 assert.match(pageCss, /@page \{ size: 100mm 50mm; margin: 0; \}/)
 assert.throws(() => buildPrintPageCss({ widthMm: 0, heightMm: 50 }))
+
+assert.equal(
+  formatPrintSizeCm({ print_target: PRINT_TARGET_3NSTAR, width_mm: 203, height_mm: 100, media_width_mm: 100, media_length_mm: 203 }),
+  '10x20,3 cm',
+)
+assert.equal(
+  formatPrintSizeCm({ print_target: PRINT_TARGET_3NSTAR, width_mm: 100, height_mm: 50, media_width_mm: 100, media_length_mm: 50 }),
+  '10x5 cm',
+)
+assert.equal(formatPrintSizeCm({ print_target: PRINT_TARGET_STANDARD, width_mm: 216, height_mm: 279 }), '21,6x27,9 cm')
 
 // Regla de negocio: el modulo de impresion nunca descarga el documento.
 const printClientSource = readFileSync('src/components/print/PrintClient.tsx', 'utf8')

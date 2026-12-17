@@ -40,6 +40,7 @@ import type { ProductPayload } from '@/lib/engine/translator'
 import { PIXELS_PER_MM } from '@/lib/constants'
 import {
     PRINT_TARGET_3NSTAR,
+    formatPrintSizeCm,
     normalizePrintTarget,
     resolveThermalPrintLayout,
 } from '@/lib/printLayout'
@@ -626,9 +627,7 @@ export function PrintClient({
             }
 
             states.set(record.id, {
-                templateName: rowTemplate?.name ?? null,
-                alternativeCount: Math.max(0, candidates.length - 1),
-                isDraftTemplate: rowTemplate ? !rowTemplate.production_enabled : false,
+                sizeLabel: rowTemplate ? formatPrintSizeCm(rowTemplate) : null,
                 disabledReason,
             })
         }
@@ -1570,7 +1569,7 @@ export function PrintClient({
                             <p>Hay más registros de proyectos que coinciden. Escribe un término más específico.</p>
                         )}
                         {unavailableCount > 0 && (
-                            <p>{unavailableCount} registro(s) no se pueden imprimir en esta tanda; pasa el cursor sobre la fila para ver el motivo.</p>
+                            <p>{unavailableCount} registro(s) no se pueden imprimir en esta tanda; el motivo aparece debajo del nombre.</p>
                         )}
                     </div>
                 )}
