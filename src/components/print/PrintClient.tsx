@@ -47,6 +47,7 @@ import { searchPrintRecordsAction, resolvePrintAssetsAction, resolveZoneHomeEnFo
 import { resolvePublicDocumentUrlsForProductAction } from '@/app/templates/actions'
 import { defaultPrintSettings, normalizePrintColorMode, PRINT_SETTINGS_KEY } from '@/lib/printSettings'
 import { convertImageBlobToTspl } from '@/lib/print/browserTspl'
+import { printSheetsInBrowser, type BrowserPrintSheet } from '@/lib/print/browserPrint'
 import {
     getWebUsbErrorMessage,
     isWebUsbSupported,
@@ -127,7 +128,6 @@ const CORE_FIRPLAK_SOURCE = 'core_firplak'
 const GENERIC_DATASETS_SOURCE = 'custom_datasets'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-type PrintFormat = 'pdf' | 'jpg'
 type PrintTransport = 'local_agent' | 'webusb'
 type DocumentQrTemplateElement = {
     type?: string
@@ -386,7 +386,6 @@ export function PrintClient({
     const [selectedIds, setSelectedIds] = useState<string[]>([])
     const [documentType, setDocumentType] = useState<PrintDocumentType>(() => getDefaultDocumentType(templates))
     const [templateOverrideId, setTemplateOverrideId] = useState<string | null>(null)
-    const [printFormat, setPrintFormat] = useState<PrintFormat>('pdf')
     const [copies, setCopies] = useState(1)
     const [showPrinterConfig, setShowPrinterConfig] = useState(false)
     const skipInitialConfigPersistenceRef = useRef(!canEditAgentUrl)
@@ -724,17 +723,6 @@ export function PrintClient({
 
     const hasWarnings = warnings.some(w => w.issues.length > 0)
 
-    const allowedFormats = useMemo(() => {
-        if (!selectedTemplate?.export_formats) return ['pdf', 'jpg']
-        return selectedTemplate.export_formats.split(',').map((f: string) => f.trim().toLowerCase())
-    }, [selectedTemplate])
-
-    useEffect(() => {
-        if (allowedFormats.length > 0 && !allowedFormats.includes(printFormat)) {
-            setPrintFormat(allowedFormats[0] as PrintFormat)
-        }
-    }, [allowedFormats, printFormat])
-
     const [hasSearched, setHasSearched] = useState(false)
 
     const unavailableCount = products.filter(record => recordRowStates.get(record.id)?.disabledReason).length
@@ -806,7 +794,12 @@ export function PrintClient({
         if (keepSearch) void runSearch(nextDocumentType)
     }, [documentType, hasSearched, resetSearchResults, runSearch, textFilter])
 
-    const handlePrintProduct = async (product: GenerateProduct, runtimeOverrides: PrintRuntimeOverrides = {}): Promise<boolean> => {
+    // Las plantillas estándar acumulan sus hojas en browserSheets para abrir un solo diálogo al final de la cola.
+    const handlePrintProduct = async (
+        product: GenerateProduct,
+        runtimeOverrides: PrintRuntimeOverrides,
+        browserSheets: BrowserPrintSheet[],
+    ): Promise<boolean> => {
         if (!selectedTemplate) return false
         const printCopies = normalizePrintCopyCount(runtimeOverrides.copies ?? copies)
         const usesExternalRows = selectedTemplateUsesExternalRows || product.is_external === true
@@ -1001,65 +994,57 @@ export function PrintClient({
             return true
         }
 
-        const gameCount = hasLabelBoxSet ? printCopies : 1
-        const requestCopies = hasLabelBoxSet ? 1 : printCopies
+        const renderedSheets: Blob[] = []
 
-        for (let setIndex = 0; setIndex < gameCount; setIndex += 1) {
-            for (const labelBoxProduct of labelBoxProducts) {
-                const productWithDocumentQr = usesExternalRows
-                    ? labelBoxProduct
-                    : await attachResolvedDocumentQrUrls(labelBoxProduct as GenerateProduct, elements)
-                const hydrated = await hydrateTemplateElements(elements, productWithDocumentQr, assetMap)
-                const outputName = appendLabelBoxSuffix(product.code || 'etiqueta', labelBoxProduct)
+        for (const labelBoxProduct of labelBoxProducts) {
+            const productWithDocumentQr = usesExternalRows
+                ? labelBoxProduct
+                : await attachResolvedDocumentQrUrls(labelBoxProduct as GenerateProduct, elements)
+            const hydrated = await hydrateTemplateElements(elements, productWithDocumentQr, assetMap)
 
-                const response = await fetch('/api/print', {
-                    method: 'POST',
-                    signal: getTimeoutSignal(PRINT_RENDER_TIMEOUT_MS),
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        templateId: selectedTemplate.id,
-                        productId: usesExternalRows || catalogTarget?.scope === 'sku' ? product.id : null,
-                        catalogTarget,
-                        isExternalSource: usesExternalRows,
-                        ...(!usesExternalRows ? { runtimeValues: getTemplateRenderRuntimeValues(labelBoxProduct) } : {}),
-                        format: printFormat,
-                        elements: hydrated,
-                        width: widthPx,
-                        height: heightPx,
-                        templateFontFamily: selectedTemplate.template_font_family,
-                        copies: requestCopies,
-                    }),
-                })
-                .catch((err: unknown) => {
-                    throw new Error(getPrintRequestError(err, `La generacion del documento para ${product.code} tardo demasiado.`))
-                })
+            const response = await fetch('/api/print', {
+                method: 'POST',
+                signal: getTimeoutSignal(PRINT_RENDER_TIMEOUT_MS),
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    templateId: selectedTemplate.id,
+                    productId: usesExternalRows || catalogTarget?.scope === 'sku' ? product.id : null,
+                    catalogTarget,
+                    isExternalSource: usesExternalRows,
+                    ...(!usesExternalRows ? { runtimeValues: getTemplateRenderRuntimeValues(labelBoxProduct) } : {}),
+                    format: 'jpg',
+                    highResolution: true,
+                    elements: hydrated,
+                    width: widthPx,
+                    height: heightPx,
+                    templateFontFamily: selectedTemplate.template_font_family,
+                    copies: 1,
+                }),
+            })
+            .catch((err: unknown) => {
+                throw new Error(getPrintRequestError(err, `La generacion del documento para ${product.code} tardo demasiado.`))
+            })
 
-                if (!response.ok) {
-                    const payload = await response.json().catch(() => null)
-                    throw new Error(payload?.error || `Error al generar documento para ${product.code}`)
-                }
-
-                const blob = await response.blob()
-                if (!blob || blob.size <= 0) {
-                    throw new Error(`Documento vacío para ${product.code}`)
-                }
-
-                const url = URL.createObjectURL(blob)
-                const printWindow = window.open(url, '_blank')
-                if (printWindow) {
-                    printWindow.addEventListener('load', () => {
-                        printWindow.print()
-                    })
-                } else {
-                    const link = document.createElement('a')
-                    link.href = url
-                    link.download = `${outputName}.${printFormat}`
-                    document.body.appendChild(link)
-                    link.click()
-                    link.remove()
-                }
-                window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+            if (!response.ok) {
+                const payload = await response.json().catch(() => null)
+                throw new Error(payload?.error || `Error al generar documento para ${product.code}`)
             }
+
+            const blob = await response.blob()
+            if (!blob || blob.size <= 0) {
+                throw new Error(`Documento vacío para ${product.code}`)
+            }
+
+            renderedSheets.push(blob)
+        }
+
+        if (hasLabelBoxSet) {
+            // Juegos completos: caja 1, caja 2, caja 1, caja 2...
+            for (let setIndex = 0; setIndex < printCopies; setIndex += 1) {
+                browserSheets.push(...renderedSheets.map(blob => ({ blob, copies: 1 })))
+            }
+        } else {
+            browserSheets.push(...renderedSheets.map(blob => ({ blob, copies: printCopies })))
         }
 
         return true
@@ -1083,13 +1068,14 @@ export function PrintClient({
         let done = 0
         let errors = 0
         let sentCopies = 0
+        const browserSheets: BrowserPrintSheet[] = []
 
         for (let i = 0; i < items.length; i++) {
             const item = items[i]
             setPrintItems(prev => prev.map((p, idx) => idx === i ? { ...p, status: 'printing' } : p))
 
             try {
-                await handlePrintProduct(item.product, { ofNumber: item.ofNumber, copies: item.copies })
+                await handlePrintProduct(item.product, { ofNumber: item.ofNumber, copies: item.copies }, browserSheets)
                 setPrintItems(prev => prev.map((p, idx) => idx === i ? { ...p, status: 'done' } : p))
                 done++
                 sentCopies += item.copies
@@ -1099,8 +1085,28 @@ export function PrintClient({
             }
         }
 
+        if (!requiresAgent && browserSheets.length > 0) {
+            try {
+                await printSheetsInBrowser(browserSheets, {
+                    widthMm: Number(selectedTemplate.width_mm) || 200,
+                    heightMm: Number(selectedTemplate.height_mm) || 100,
+                })
+            } catch (err: unknown) {
+                const message = (err as Error)?.message || 'No se pudo abrir el dialogo de impresion'
+                setPrintItems(prev => prev.map(p => p.status === 'done' ? { ...p, status: 'error', error: message } : p))
+                setIsPrinting(false)
+                toast.error(message)
+                return
+            }
+        }
+
         setIsPrinting(false)
-        const baseMsg = `${done} registro(s), ${sentCopies} impresion(es) enviada(s)`
+        if (done === 0) {
+            toast.error(`No se imprimio ningun registro: ${errors} error(es)`)
+            return
+        }
+        const sentLabel = requiresAgent ? 'enviada(s)' : 'enviada(s) al dialogo de impresion'
+        const baseMsg = `${done} registro(s), ${sentCopies} impresion(es) ${sentLabel}`
         toast.success(errors > 0 ? `${baseMsg}, ${errors} error(es)` : baseMsg)
     }
 
@@ -1259,23 +1265,6 @@ export function PrintClient({
             {availableDocumentTypes.length > 0 && (
                 <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col gap-4">
                     <div className="flex flex-wrap items-center gap-4">
-                        <div className="flex items-center gap-2">
-                            <span className="text-sm text-slate-500">Formato:</span>
-                            <div className="flex bg-slate-100 p-0.5 rounded-lg">
-                                {allowedFormats.map((fmt) => (
-                                    <button
-                                        key={fmt}
-                                        onClick={() => setPrintFormat(fmt as PrintFormat)}
-                                        className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
-                                            printFormat === fmt ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                                        }`}
-                                    >
-                                        {fmt.toUpperCase()}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
                         <div className="flex items-center gap-2">
                             <span className="text-sm text-slate-500">Copias:</span>
                             <Input
@@ -1609,7 +1598,7 @@ export function PrintClient({
                                     {' \u00b7 '}
                                     {copies} copia{copies > 1 ? 's' : ''} c/u
                                     {' \u00b7 '}
-                                    {requiresAgent ? (usesWebUsb ? 'WEB USB' : '3NSTAR') : printFormat.toUpperCase()}
+                                    {requiresAgent ? (usesWebUsb ? 'WEB USB' : '3NSTAR') : 'IMPRESORA DEL SISTEMA'}
                                 </p>
                                 {hasWarnings ? (
                                     <p className="text-xs text-amber-600 flex items-center gap-1 mt-0.5">
@@ -1624,6 +1613,10 @@ export function PrintClient({
                                     <p className="text-xs text-amber-600 mt-0.5">WebUSB requiere Chrome o Edge compatible</p>
                                 ) : usesWebUsb && !webUsbConnection ? (
                                     <p className="text-xs text-amber-600 mt-0.5">Conecta la impresora por WebUSB</p>
+                                ) : !requiresAgent && documentType === 'label' ? (
+                                    <p className="text-xs text-amber-600 mt-0.5">
+                                        Esta etiqueta no está configurada para la 3nStar: se abrirá el diálogo de impresión del sistema
+                                    </p>
                                 ) : (
                                     <p className="text-xs text-green-600 mt-0.5">Listo para imprimir</p>
                                 )}

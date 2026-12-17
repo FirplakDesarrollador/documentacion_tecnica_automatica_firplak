@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { PIXELS_PER_MM } from '@/lib/constants'
 import { launchBrowser } from '@/lib/export/launchBrowser'
 import { dbQuery } from '@/lib/supabase'
 import { isCatalogScope, type CatalogTarget } from '@/lib/templates/catalogScope'
@@ -34,6 +35,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ALLOWED_FORMATS = new Set(['pdf', 'jpg'])
 const CORE_FIRPLAK_SOURCE = 'core_firplak'
 const GENERIC_DATASETS_SOURCE = 'custom_datasets'
+const CSS_PIXELS_PER_MM = 96 / 25.4
+// 4 px/mm x 2 = 8 dots/mm, la resolución nativa de la 3nStar (203 DPI).
+const THERMAL_RENDER_SCALE = 2
+// 4 px/mm x 3 = 12 px/mm (~305 DPI) para impresoras del sistema.
+const HIGH_RESOLUTION_RENDER_SCALE = 3
 
 type TemplateElement = Record<string, unknown> & {
     type?: string
@@ -54,6 +60,7 @@ type PrintPayload = {
     height: number
     templateFontFamily: string | null
     copies: number
+    highResolution: boolean
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -212,6 +219,7 @@ function parsePrintPayload(raw: unknown): { value: PrintPayload | null; error: s
             height,
             templateFontFamily,
             copies,
+            highResolution: raw.highResolution === true,
         },
         error: null,
     }
@@ -340,7 +348,11 @@ export async function POST(req: Request) {
 
         browser = await launchBrowser()
         const page = await browser.newPage()
-        await page.setViewport({ width: renderWidth, height: renderHeight, deviceScaleFactor: 2 })
+        await page.setViewport({
+            width: renderWidth,
+            height: renderHeight,
+            deviceScaleFactor: payload.highResolution ? HIGH_RESOLUTION_RENDER_SCALE : THERMAL_RENDER_SCALE,
+        })
 
         const requestUrl = new URL(req.url)
         const baseUrl = `${requestUrl.protocol}//${requestUrl.host}`
@@ -377,14 +389,16 @@ export async function POST(req: Request) {
 
         if (payload.format === 'pdf') {
             resultBuffer = await page.pdf({
-                width: `${payload.width}px`,
-                height: `${payload.height}px`,
+                // El lienzo usa 4 px/mm y CSS 96 DPI: sin esta conversión la hoja sale 5,8 % más grande.
+                width: `${renderWidth / PIXELS_PER_MM}mm`,
+                height: `${renderHeight / PIXELS_PER_MM}mm`,
+                scale: CSS_PIXELS_PER_MM / PIXELS_PER_MM,
                 printBackground: true,
                 pageRanges: '1',
             })
             contentType = 'application/pdf'
         } else {
-            resultBuffer = await page.screenshot({ type: 'jpeg', quality: 100, fullPage: true }) as Buffer
+            resultBuffer = await page.screenshot({ type: 'jpeg', quality: payload.highResolution ? 92 : 100, fullPage: true }) as Buffer
             contentType = 'image/jpeg'
         }
 

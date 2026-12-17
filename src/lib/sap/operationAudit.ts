@@ -284,6 +284,28 @@ export async function listSapTransferRequestOperations(limit?: number): Promise<
   }
 }
 
+export async function searchSapTransferRequestOperations(page: number, text: string, date: string) {
+  const safePage = Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1000000) : 1
+  const term = text.trim().slice(0, 150)
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) ? date : ''
+  const where = `operation_type IN ($1, $2)
+    AND ($3 = '' OR actor_email ILIKE '%' || $3 || '%'
+      OR operation_context->'responsible'->>'email' ILIKE '%' || $3 || '%'
+      OR sap_doc_num::text ILIKE '%' || $3 || '%'
+      OR business_comment ILIKE '%' || $3 || '%')
+    AND ($4 = '' OR (created_at AT TIME ZONE 'America/Bogota')::date::text = $4)`
+  const values = [SAP_TRANSFER_REQUEST_CREATE_OPERATION_TYPE, SAP_TRANSFER_REQUEST_UPDATE_OPERATION_TYPE, term, validDate]
+  try {
+    const countRows = readRecords(await dbQuery(`SELECT count(*) AS total FROM public.sap_operation_logs WHERE ${where}`, values))
+    const total = Number(countRows[0]?.total ?? 0)
+    const currentPage = Math.min(safePage, Math.max(1, Math.ceil(total / 20)))
+    const rows = await dbQuery(`SELECT * FROM public.sap_operation_logs WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT 20 OFFSET $5`, [...values, (currentPage - 1) * 20])
+    return { operations: readRecords(rows).map(parseSapOperationLog), total, page: currentPage }
+  } catch (error) {
+    rethrowAuditError(error, 'consultar el historial de solicitudes de traslado')
+  }
+}
+
 export async function getSapTransferRequestOperationByDocEntry(docEntry: number): Promise<SapOperationLog | null> {
   const normalizedDocEntry = normalizeSapDocEntry(docEntry)
   try {

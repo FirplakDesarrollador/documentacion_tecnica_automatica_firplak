@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   DEFAULT_MEDIA_GAP_MM,
@@ -9,6 +10,7 @@ import {
   suggestThreeNStarMedia,
 } from '../src/lib/printLayout'
 import { packTsplBitmap } from '../src/lib/print/tspl'
+import { buildPrintPageCss } from '../src/lib/print/browserPrint'
 
 function findByteSequence(haystack: Uint8Array, needle: Uint8Array) {
   for (let index = 0; index <= haystack.length - needle.length; index += 1) {
@@ -116,5 +118,14 @@ const inverted = packTsplBitmap({
 const invertedStart = findByteSequence(inverted.bytes, marker) + marker.length
 assert.equal(inverted.bytes[invertedStart], 0b10101010)
 assert.equal(inverted.bytes[invertedStart + 1], 0b11111111)
+
+const pageCss = buildPrintPageCss({ widthMm: 100, heightMm: 50 })
+assert.match(pageCss, /@page \{ size: 100mm 50mm; margin: 0; \}/)
+assert.throws(() => buildPrintPageCss({ widthMm: 0, heightMm: 50 }))
+
+// Regla de negocio: el modulo de impresion nunca descarga el documento.
+const printClientSource = readFileSync('src/components/print/PrintClient.tsx', 'utf8')
+const browserPrintSource = readFileSync('src/lib/print/browserPrint.ts', 'utf8')
+assert.doesNotMatch(printClientSource + browserPrintSource, /\.download\s*=|window\.open\(/)
 
 console.log('print layout checks passed')

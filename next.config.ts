@@ -26,6 +26,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/api/export': ['./node_modules/@sparticuz/chromium/bin/**'],
     '/api/export/route': ['./node_modules/@sparticuz/chromium/bin/**'],
+    '/api/engineering/sap-operations/transfer-requests/pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
   },
   images: {
     remotePatterns: [
