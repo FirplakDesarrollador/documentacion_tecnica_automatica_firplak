@@ -14,6 +14,7 @@ import { hydrateTemplateElements, hydrateText } from '@/lib/export/exportUtils'
 import { enrichProductDataWithIcons } from '@/lib/engine/productUtils'
 import { PIXELS_PER_MM } from '@/lib/constants'
 import DocumentRenderSurface from '@/components/export/DocumentRenderSurface'
+import { MinimumFontNotice } from '@/components/templates/editor/MinimumFontNotice'
 import { resolveZoneHomeEnAction } from '@/app/configuration/glossary/actions'
 import { attachDocumentQrUrls, collectRelatedDocumentQrSlots } from '@/lib/templates/documentQrFields'
 import {
@@ -443,6 +444,8 @@ export function PreviewClient({ product: rawProduct, templates, initialTemplateI
                     )}
                 </div>
 
+                <MinimumFontNotice />
+
                 {selectedTemplate ? (
                     <div
                         ref={containerRef}
@@ -459,7 +462,8 @@ export function PreviewClient({ product: rawProduct, templates, initialTemplateI
                                     <div style={{ width: canvasW * scale, height: canvasH * scale }}>
                                         <div
                                             id={index === 0 ? 'label-canvas' : `label-canvas-${index + 1}`}
-                                            className="bg-white shadow-xl relative border border-slate-200 shrink-0"
+                                            translate="no"
+                                            className="notranslate bg-white shadow-xl relative border border-slate-200 shrink-0"
                                             style={{
                                                 width: canvasW,
                                                 height: canvasH,
