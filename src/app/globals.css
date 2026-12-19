@@ -195,7 +195,15 @@
   * {
     @apply border-border;
   }
+  /* iOS zooms the whole page when a focused field is smaller than 16px. */
+  @media (pointer: coarse) and (max-width: 1023px) {
+    body :where(input:not([type="checkbox"], [type="radio"]), textarea, select):not(#label-canvas *):not([data-export-canvas] *) {
+      font-size: 16px !important;
+    }
+  }
   html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     background: var(--background);
     scrollbar-color: #c4cdd0 transparent;
     scrollbar-width: thin;

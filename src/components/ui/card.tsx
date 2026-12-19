@@ -25,7 +25,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-header"
       className={cn(
-        "group/card-header @container/card-header grid auto-rows-min items-start gap-1.5 rounded-t-xl p-5 group-data-[size=sm]/card:px-4 has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-5 group-data-[size=sm]/card:[.border-b]:pb-4",
+        "group/card-header @container/card-header grid auto-rows-min items-start gap-1.5 rounded-t-xl p-[clamp(1rem,4vw,1.25rem)] group-data-[size=sm]/card:px-4 has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-5 group-data-[size=sm]/card:[.border-b]:pb-4",
         className
       )}
       {...props}
@@ -73,7 +73,7 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-content"
-      className={cn("px-5 pb-5 pt-0 group-data-[size=sm]/card:px-4 group-data-[size=sm]/card:pb-4", className)}
+      className={cn("px-[clamp(1rem,4vw,1.25rem)] pb-[clamp(1rem,4vw,1.25rem)] pt-0 group-data-[size=sm]/card:px-4 group-data-[size=sm]/card:pb-4", className)}
       {...props}
     />
   )
@@ -84,7 +84,7 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-footer"
       className={cn(
-        "flex items-center rounded-b-xl border-t border-slate-100 bg-firplak-ivory/55 p-5 group-data-[size=sm]/card:p-4",
+        "flex items-center rounded-b-xl border-t border-slate-100 bg-firplak-ivory/55 p-[clamp(1rem,4vw,1.25rem)] group-data-[size=sm]/card:p-4",
         className
       )}
       {...props}

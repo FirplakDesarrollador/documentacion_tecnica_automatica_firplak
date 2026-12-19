@@ -21,6 +21,7 @@ type SidebarNavigationProps = {
   isCollapsed: boolean
   mobile?: boolean
   onExpandSidebar?: () => void
+  onNavigate?: () => void
 }
 
 type NavigationBranchProps = {
@@ -33,6 +34,7 @@ type NavigationBranchProps = {
   openSections: Readonly<Record<string, boolean>>
   onToggle: (nodeId: string) => void
   onExpandSidebar?: () => void
+  onNavigate?: () => void
   contentPrefix: string
 }
 
@@ -76,6 +78,7 @@ function SidebarNavigationLeaf({
   isCollapsed,
   mobile,
   depth,
+  onNavigate,
 }: Omit<NavigationBranchProps, 'openSections' | 'onToggle' | 'onExpandSidebar' | 'contentPrefix'>) {
   const isActive = isModuleNavigationNodeActive(node, pathname)
   const Icon = node.icon
@@ -83,6 +86,7 @@ function SidebarNavigationLeaf({
   return (
     <Link
       href={getNavigationHref(node, generateHref)}
+      onClick={onNavigate}
       title={isCollapsed && !mobile ? node.label : undefined}
       className={navigationRowClassName(isActive, depth, isCollapsed, mobile)}
     >
@@ -94,7 +98,7 @@ function SidebarNavigationLeaf({
           isActive ? 'text-firplak-ivory' : 'text-white/60 group-hover:text-white'
         )}
       />
-      {isCollapsed && !mobile ? null : <span className="min-w-0 truncate">{node.label}</span>}
+      {isCollapsed && !mobile ? null : <span className={cn('min-w-0', !mobile && 'truncate')}>{node.label}</span>}
     </Link>
   )
 }
@@ -109,6 +113,7 @@ function SidebarNavigationBranch({
   openSections,
   onToggle,
   onExpandSidebar,
+  onNavigate,
   contentPrefix,
 }: NavigationBranchProps) {
   if (node.children.length === 0) {
@@ -120,6 +125,7 @@ function SidebarNavigationBranch({
         isCollapsed={isCollapsed}
         mobile={mobile}
         depth={depth}
+        onNavigate={onNavigate}
       />
     )
   }
@@ -154,7 +160,7 @@ function SidebarNavigationBranch({
     <>
       <ActiveMarker isActive={isActive} mobile={mobile} />
       <Icon className={cn('shrink-0', mobile ? 'h-5 w-5' : 'h-4 w-4', isActive ? 'text-firplak-ivory' : 'text-white/60')} />
-      <span className="min-w-0 flex-1 truncate text-left">{node.label}</span>
+      <span className={cn('min-w-0 flex-1 text-left', !mobile && 'truncate')}>{node.label}</span>
     </>
   )
 
@@ -162,7 +168,7 @@ function SidebarNavigationBranch({
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-1">
         {node.canNavigate ? (
-          <Link href={getNavigationHref(node, generateHref)} className={cn(rowClassName, 'flex-1')}>
+          <Link href={getNavigationHref(node, generateHref)} onClick={onNavigate} className={cn(rowClassName, 'flex-1')}>
             {headerContent}
           </Link>
         ) : (
@@ -176,7 +182,7 @@ function SidebarNavigationBranch({
           aria-label={open ? `Contraer ${node.label}` : `Expandir ${node.label}`}
           aria-expanded={open}
           aria-controls={contentId}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+          className={cn('flex shrink-0 items-center justify-center rounded-lg text-white/55 transition-colors hover:bg-white/10 hover:text-white', mobile ? 'h-11 w-11' : 'h-9 w-9')}
         >
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
@@ -202,6 +208,7 @@ function SidebarNavigationBranch({
             openSections={openSections}
             onToggle={onToggle}
             onExpandSidebar={onExpandSidebar}
+            onNavigate={onNavigate}
             contentPrefix={contentPrefix}
           />
         ))}
@@ -218,6 +225,7 @@ export function SidebarNavigation({
   isCollapsed,
   mobile = false,
   onExpandSidebar,
+  onNavigate,
 }: SidebarNavigationProps) {
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
   const contentPrefix = useId()
@@ -244,6 +252,7 @@ export function SidebarNavigation({
           openSections={openSections}
           onToggle={toggleSection}
           onExpandSidebar={onExpandSidebar}
+          onNavigate={onNavigate}
           contentPrefix={contentPrefix}
         />
       ))}

@@ -71,7 +71,7 @@ export function ModuleHub({
   if (!resolvedNode) return null
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
+    <main className="bg-slate-50 lg:p-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-6">
         <header>
           <Link
@@ -93,7 +93,7 @@ export function ModuleHub({
         </header>
 
         {resolvedNode.children.length > 0 ? (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {resolvedNode.children.map((child) => (
               <ModuleHubCard key={child.id} node={child} generateHref={generateHref} />
             ))}

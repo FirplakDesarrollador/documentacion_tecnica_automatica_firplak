@@ -8,7 +8,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className="relative w-full overflow-x-auto overscroll-x-contain"
     >
       <table
         data-slot="table"
@@ -70,7 +70,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-11 px-4 text-left align-middle text-[0.7rem] font-semibold uppercase tracking-[0.06em] whitespace-nowrap text-slate-600 [&:has([role=checkbox])]:pr-0",
+        "h-11 px-[clamp(0.75rem,2.5vw,1rem)] text-left align-middle text-[0.7rem] font-semibold uppercase tracking-[0.06em] whitespace-nowrap text-slate-600 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -83,7 +83,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-4 py-3 align-middle whitespace-nowrap text-sm text-slate-700 [&:has([role=checkbox])]:pr-0",
+        "px-[clamp(0.75rem,2.5vw,1rem)] py-3 align-middle text-sm whitespace-nowrap max-md:whitespace-normal text-slate-700 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
