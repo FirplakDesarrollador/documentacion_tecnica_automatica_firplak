@@ -98,9 +98,9 @@ export function NomenclatureConfigClient({
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4">
+                <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4">
                     <div className="rounded-lg border border-slate-200 overflow-hidden bg-white">
-                        <div className="grid grid-cols-[110px_1fr_80px_90px] gap-3 bg-slate-50 px-4 py-2 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_3.5rem_4.5rem] gap-2 break-words sm:grid-cols-[110px_minmax(0,1fr)_80px_90px] sm:gap-3 bg-slate-50 px-3 py-2 text-[10px] sm:px-4 font-black uppercase tracking-wider text-slate-400">
                             <span>Slot</span>
                             <span>Etiqueta</span>
                             <span>Prefijo</span>
@@ -117,12 +117,12 @@ export function NomenclatureConfigClient({
                                     description: row.description || '',
                                     active: row.active,
                                 })}
-                                className="grid w-full grid-cols-[110px_1fr_80px_90px] gap-3 border-t border-slate-100 px-4 py-3 text-left text-sm hover:bg-indigo-50/30"
+                                className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_3.5rem_4.5rem] gap-2 break-words sm:grid-cols-[110px_minmax(0,1fr)_80px_90px] sm:gap-3 border-t border-slate-100 px-3 py-3 text-left sm:px-4 text-sm hover:bg-indigo-50/30"
                             >
                                 <span className="font-mono text-xs text-slate-500">{row.document_slot}</span>
                                 <span className="font-semibold text-slate-800">{row.label}</span>
                                 <span className="font-mono font-bold text-indigo-700">{row.prefix}</span>
-                                <Badge className={row.active ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-slate-100 text-slate-500 border-slate-200'}>
+                                <Badge className={row.active ? 'self-start bg-emerald-50 text-emerald-700 border-emerald-100' : 'self-start bg-slate-100 text-slate-500 border-slate-200'}>
                                     {row.active ? 'Activo' : 'Inactivo'}
                                 </Badge>
                             </button>
@@ -164,9 +164,9 @@ export function NomenclatureConfigClient({
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4">
+                <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4">
                     <div className="rounded-lg border border-slate-200 overflow-hidden bg-white">
-                        <div className="grid grid-cols-[130px_1fr_100px_90px] gap-3 bg-slate-50 px-4 py-2 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_4.5rem_4.5rem] gap-2 break-words sm:grid-cols-[130px_minmax(0,1fr)_100px_90px] sm:gap-3 bg-slate-50 px-3 py-2 text-[10px] sm:px-4 font-black uppercase tracking-wider text-slate-400">
                             <span>Categoria</span>
                             <span>Valor</span>
                             <span>Abrev.</span>
@@ -183,12 +183,12 @@ export function NomenclatureConfigClient({
                                     description: row.description || '',
                                     active: row.active,
                                 })}
-                                className="grid w-full grid-cols-[130px_1fr_100px_90px] gap-3 border-t border-slate-100 px-4 py-3 text-left text-sm hover:bg-indigo-50/30"
+                                className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_4.5rem_4.5rem] gap-2 break-words sm:grid-cols-[130px_minmax(0,1fr)_100px_90px] sm:gap-3 border-t border-slate-100 px-3 py-3 text-left sm:px-4 text-sm hover:bg-indigo-50/30"
                             >
                                 <span className="font-mono text-xs text-slate-500">{row.category}</span>
                                 <span className="font-semibold text-slate-800">{row.source_value}</span>
                                 <span className="font-mono font-bold text-indigo-700">{row.abbreviation}</span>
-                                <Badge className={row.active ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-slate-100 text-slate-500 border-slate-200'}>
+                                <Badge className={row.active ? 'self-start bg-emerald-50 text-emerald-700 border-emerald-100' : 'self-start bg-slate-100 text-slate-500 border-slate-200'}>
                                     {row.active ? 'Activo' : 'Inactivo'}
                                 </Badge>
                             </button>

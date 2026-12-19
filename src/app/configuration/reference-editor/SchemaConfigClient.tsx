@@ -341,7 +341,7 @@ export default function SchemaConfigClient() {
       {/* Modal: Vista Previa */}
       {showPreviewModal && (
         <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full p-0 overflow-hidden flex flex-col max-h-[90vh]">
+          <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full p-0 overflow-hidden flex flex-col max-h-[90dvh]">
             <div className={`p-6 border-b text-white ${previewAction === 'add' ? 'bg-slate-800' : 'bg-red-600'}`}>
               <h3 className="text-2xl font-bold">Vista Previa de {previewAction === 'add' ? 'Adición' : 'Eliminación'}</h3>
               <p className="opacity-90 mt-1">Revisa cuidadosamente el impacto antes de ejecutar la mutación masiva.</p>

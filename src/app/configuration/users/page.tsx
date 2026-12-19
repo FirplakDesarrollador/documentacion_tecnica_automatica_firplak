@@ -29,7 +29,7 @@ export default async function UsersPage() {
   }
 
   return (
-    <div className="container mx-auto py-10">
+    <div className="container mx-auto py-2 lg:py-10">
       <UsersClient initialUsers={initialUsers} initialRoles={initialRoles} initialError={initialError} />
     </div>
   )

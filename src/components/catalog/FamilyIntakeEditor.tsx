@@ -23,7 +23,7 @@ export function FamilyIntakeEditor({ fields, onChange, packaging, onPackagingCha
     return (
         <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
             <legend className="px-1 text-sm font-semibold">Atributos de la referencia</legend>
-            <fieldset className="grid gap-3 sm:grid-cols-2">
+            <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <legend className="mb-2 text-sm font-medium">Empaque y etiqueta</legend>
                 {([{ key: 'flange', label: 'Altura de la pestaña' }, { key: 'panels', label: 'Franjas de la etiqueta' }] as const).map(({ key, label }) => (
                     <div key={key} className="grid gap-1">
@@ -43,7 +43,7 @@ export function FamilyIntakeEditor({ fields, onChange, packaging, onPackagingCha
                 ))}
             </fieldset>
             {fields.map((field, index) => (
-                <div key={index} className="grid gap-3 border-b border-slate-200 pb-3 sm:grid-cols-3">
+                <div key={index} className="grid grid-cols-1 gap-3 border-b border-slate-200 pb-3 sm:grid-cols-3">
                     <div className="grid gap-1">
                         <Label htmlFor={`${id}-key-${index}`}>Variable</Label>
                         <Input id={`${id}-key-${index}`} value={field.key} placeholder="Ej. tipo_perforacion"

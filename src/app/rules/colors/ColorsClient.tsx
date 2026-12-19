@@ -343,9 +343,9 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
     }
 
     return (
-        <div className="flex flex-col gap-6 p-2">
-            <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-6 lg:p-2">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
                     <Link href="/configuration">
                         <Button variant="outline" size="icon" className="border-slate-200 text-slate-700 hover:bg-slate-50">
                             <ArrowLeft className="h-4 w-4" />
@@ -354,7 +354,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                     <div>
                         <div className="flex items-center gap-2">
                             <Palette className="h-6 w-6 text-green-600" />
-                            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Catálogo de Colores</h1>
+                            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Catálogo de Colores</h1>
                         </div>
                         <p className="text-muted-foreground italic">
                             Verifica y administra la correspondencia de códigos y descripciones SAP de colores.
@@ -385,7 +385,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                             <TableHead className="font-bold uppercase text-[10px] text-slate-600">Nombre Color SAP</TableHead>
                             <TableHead className="font-bold uppercase text-[10px] text-slate-600">Alcance</TableHead>
                             <TableHead className="font-bold uppercase text-[10px] text-slate-600">Scopes productivos</TableHead>
-                            <TableHead className="text-right font-bold uppercase text-[10px] w-32 text-slate-600">Acciones</TableHead>
+                            <TableHead className="sticky right-0 z-[1] bg-slate-50 md:static md:bg-transparent text-right font-bold uppercase text-[10px] w-32 text-slate-600">Acciones</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -408,7 +408,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                                         <TableCell className="text-slate-800 font-medium italic uppercase">
                                             {item.name_color_sap}
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell className="max-md:min-w-64">
                                             <div className="flex flex-wrap gap-1.5">
                                                 <Badge variant="outline" className="border-indigo-200 bg-indigo-50 text-[10px] font-semibold text-indigo-700">
                                                     {COLOR_MODE_LABELS[item.color_mode]}
@@ -424,7 +424,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                                                 </Badge>
                                             </div>
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell className="max-md:min-w-64">
                                             {configuredScopes.length === 0 ? (
                                                 <span className="text-xs italic text-slate-400">Sin scopes</span>
                                             ) : (
@@ -437,7 +437,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                                                 </div>
                                             )}
                                         </TableCell>
-                                        <TableCell className="text-right">
+                                        <TableCell className="sticky right-0 z-[1] bg-white shadow-[-8px_0_8px_-8px_rgba(37,65,83,0.18)] md:static md:bg-transparent md:shadow-none text-right">
                                             <div className="flex justify-end gap-1">
                                                 <Button 
                                                     variant="ghost" 
@@ -467,7 +467,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
             </div>
 
             <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-                <DialogContent className="flex max-h-[88vh] flex-col overflow-hidden sm:max-w-[720px]">
+                <DialogContent className="flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-[720px]">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2 text-slate-900 font-bold">
                             <Palette className="h-5 w-5 text-green-600" />
@@ -482,7 +482,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                     </DialogHeader>
                     <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
                         <div className="grid min-h-0 flex-1 gap-2.5 overflow-y-auto py-3 pr-2">
-                        <div className="grid gap-2.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
                             <div className="grid gap-1">
                             <Label htmlFor="code" className="text-xs font-semibold text-slate-600">Código</Label>
                             <Input 
@@ -509,7 +509,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                             </div>
                         </div>
 
-                        <div className="grid gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-[minmax(0,1fr)_15rem]">
+                        <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-[minmax(0,1fr)_15rem]">
                             <div className="grid gap-1.5">
                                 <Label htmlFor="color-mode" className="text-xs font-semibold text-slate-600">Modo de color</Label>
                                 <select
@@ -534,7 +534,7 @@ export default function ColorsClient({ initialData, manufacturingProcesses, prod
                             </label>
                         </div>
 
-                        <div className="grid gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <div>
                                     <Label className="text-sm font-bold text-slate-800">Tipos de producto <span className="text-xs font-normal text-slate-500">(vacio = todos)</span></Label>

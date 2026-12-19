@@ -10,7 +10,7 @@ export default async function ColorsPage() {
   ])
   
   return (
-    <div className="container mx-auto py-10">
+    <div className="container mx-auto py-2 lg:py-10">
       <ColorsClient
         initialData={colors}
         manufacturingProcesses={options.manufacturingProcesses}

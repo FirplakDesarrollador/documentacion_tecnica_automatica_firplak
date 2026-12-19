@@ -10,7 +10,7 @@ export default async function ConfigGlossaryPage() {
   const categories = await dbQuery(`SELECT DISTINCT category FROM public.glossary WHERE category IS NOT NULL ORDER BY category ASC`) || [];
 
   return (
-    <div className="max-w-7xl mx-auto py-8">
+    <div className="max-w-7xl mx-auto py-2 lg:py-8">
       <GlossaryClient
         initialData={glossary}
         initialCategories={(categories as GlossaryCategoryRow[])

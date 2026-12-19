@@ -386,7 +386,7 @@ export default function UsersClient({
   }
 
   return (
-    <div className="flex flex-col gap-6 p-2">
+    <div className="flex flex-col gap-6 lg:p-2">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-4">
           <Link href="/configuration">
@@ -395,7 +395,7 @@ export default function UsersClient({
             </Button>
           </Link>
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Usuarios y roles</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Usuarios y roles</h1>
             <p className="mt-1 text-sm font-medium text-slate-500">
               Administra cuentas de Supabase Auth y roles RBAC desde public.app_roles.
             </p>
@@ -439,7 +439,7 @@ export default function UsersClient({
           </div>
         </div>
 
-        <div className="grid gap-3 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {roles.length === 0 ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-800">
               No hay roles cargados. Aplica la migracion local de app_roles en Supabase I+D para habilitar esta seccion.
@@ -724,7 +724,7 @@ export default function UsersClient({
       </Dialog>
 
       <Dialog open={roleFormOpen} onOpenChange={setRoleFormOpen}>
-        <DialogContent className="flex max-h-[calc(100vh-2rem)] flex-col gap-0 p-0 sm:max-w-[680px]">
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-[680px]">
           <DialogHeader className="border-b border-slate-100 px-5 py-4">
             <DialogTitle className="flex items-center gap-2 text-slate-900">
               <UserCog className="h-5 w-5 text-slate-700" />
@@ -737,7 +737,7 @@ export default function UsersClient({
 
           <form onSubmit={handleSaveRole} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div className="grid content-start gap-1.5">
                   <Label className="text-xs font-bold uppercase text-slate-700">Clave</Label>
                   <Input
@@ -788,7 +788,7 @@ export default function UsersClient({
                 <p className="text-xs text-slate-500">
                   Selecciona un mÃ³dulo completo o sus subaccesos. Las dependencias necesarias se conceden automÃ¡ticamente.
                 </p>
-                <div className="grid gap-3 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                   {APP_MODULES.filter((module) => module.key === 'module:dashboard' || Boolean(module.children?.length)).map((module) => {
                     const { children, isFull, isPartial } = getModuleSelectionState(roleForm.allowedModules, module)
                     return (

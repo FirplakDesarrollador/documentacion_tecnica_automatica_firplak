@@ -46,7 +46,7 @@ export default async function ClientsPage() {
     .filter((n: string) => n && n.toUpperCase() !== 'NA')
 
   return (
-    <div className="container mx-auto py-10">
+    <div className="container mx-auto py-2 lg:py-10">
       <ClientsClient initialClients={clients} initialMissing={missing} />
     </div>
   )
