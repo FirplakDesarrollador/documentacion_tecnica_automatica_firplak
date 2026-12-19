@@ -23,7 +23,7 @@ export function ProductCreationForm({ product, designationOptions, pending, onCh
   }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="space-y-2 sm:col-span-2">
         <Label htmlFor="sap-product-name">Nombre del producto</Label>
         <Input id="sap-product-name" value={product.productName} onChange={(event) => onChange({ ...product, productName: event.target.value })} />

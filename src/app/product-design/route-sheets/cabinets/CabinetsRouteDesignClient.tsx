@@ -684,7 +684,7 @@ export function CabinetsRouteDesignClient({ initialReferences }: { initialRefere
     <div className="flex flex-col gap-6">
       <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="relative min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1 max-sm:basis-full">
             <label htmlFor="ref-search" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
               Buscar referencia
             </label>
@@ -760,7 +760,7 @@ export function CabinetsRouteDesignClient({ initialReferences }: { initialRefere
 
       {establishedRefId && selectedReference ? (
         <div ref={workspaceRef} className="flex flex-col gap-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <SectionCard title="Fuentes" description="BOM leida directamente de product_bom_structure.">
               <Metric label="Referencia" value={draft.source.reference_code || selectedReference.display_code} />
               <div className="mt-2">
@@ -928,7 +928,7 @@ export function CabinetsRouteDesignClient({ initialReferences }: { initialRefere
           />
 
           <SectionCard title="Observaciones" description="Notas generales visibles para diseno y produccion.">
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Notas generales</span>
                 <TextArea value={draft.sections.observations.general_notes} onChange={(value) => updateObservations('general_notes', value)} />
@@ -1272,7 +1272,7 @@ function CuttingEditor({
 }) {
   return (
     <SectionCard title="Corte y canto" description="Consumos de tableros y notas de canto; no modifica la BOM.">
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <TextArea value={notes} placeholder="Notas de corte" onChange={onNotesChange} />
         <TextArea value={edgingNotes} placeholder="Notas de canto" onChange={onEdgingNotesChange} />
       </div>
@@ -1413,11 +1413,11 @@ function ProcessEditor({
 }) {
   return (
     <SectionCard title="Perforacion y ensamble" description="Operaciones que no vienen de SAP y quedan bajo control de diseno.">
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <TextArea value={drillingNotes} placeholder="Notas de perforacion" onChange={onDrillingNotesChange} />
         <TextArea value={assemblyNotes} placeholder="Notas de ensamble" onChange={onAssemblyNotesChange} />
       </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900">Perforacion</h3>
@@ -1425,7 +1425,7 @@ function ProcessEditor({
           </div>
           <div className="space-y-2">
             {drillingRows.map((row) => (
-              <div key={row.id} className="grid gap-2 rounded-md border border-slate-200 p-2 md:grid-cols-5">
+              <div key={row.id} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-2 md:grid-cols-5">
                 <TextInput value={row.piece_letter} placeholder="Letra" onChange={(value) => onUpdateDrilling(row.id, { piece_letter: value })} />
                 <TextInput value={row.operation} placeholder="Operacion" onChange={(value) => onUpdateDrilling(row.id, { operation: value })} className="md:col-span-2" />
                 <TextInput value={row.face} placeholder="Cara/lado" onChange={(value) => onUpdateDrilling(row.id, { face: value })} />
@@ -1441,7 +1441,7 @@ function ProcessEditor({
           </div>
           <div className="space-y-2">
             {assemblySteps.map((step) => (
-              <div key={step.id} className="grid gap-2 rounded-md border border-slate-200 p-2 md:grid-cols-[80px_1fr]">
+              <div key={step.id} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-2 md:grid-cols-[80px_1fr]">
                 <NumberInput value={step.step_order} min={1} onChange={(value) => onUpdateAssembly(step.id, { step_order: value ?? 1 })} />
                 <TextInput value={step.description} placeholder="Paso de ensamble" onChange={(value) => onUpdateAssembly(step.id, { description: value })} />
               </div>
@@ -1486,7 +1486,7 @@ function PackingEditor({
         </div>
         <div className="space-y-2">
           {levels.map((level) => (
-            <div key={level.id} className="grid gap-2 rounded-md border border-slate-200 p-2 md:grid-cols-[80px_1fr_1fr]">
+            <div key={level.id} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-2 md:grid-cols-[80px_1fr_1fr]">
               <NumberInput value={level.level} min={1} onChange={(value) => onUpdateLevel(level.id, { level: value ?? 1 })} />
               <TextInput
                 value={level.piece_letters.join(' - ')}

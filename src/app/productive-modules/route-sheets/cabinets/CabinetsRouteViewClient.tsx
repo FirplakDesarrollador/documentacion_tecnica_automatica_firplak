@@ -110,7 +110,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
       <aside className="no-print rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold text-slate-900">Consulta</h2>
         <label className="mt-4 flex flex-col gap-1 text-sm">
@@ -118,7 +118,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
           <select
             value={selectedSku}
             onChange={(event) => setSelectedSku(event.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="w-full min-w-0 rounded-md border border-slate-300 px-3 py-2"
           >
             {pilotSkus.map((pilot) => (
               <option key={pilot.sku} value={pilot.sku}>{pilot.sku} - {pilot.label}</option>
@@ -131,7 +131,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
             value={orderNumber}
             onChange={(event) => setOrderNumber(event.target.value)}
             placeholder="Ej: OF-12345"
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="w-full min-w-0 rounded-md border border-slate-300 px-3 py-2"
           />
         </label>
         <label className="mt-3 flex flex-col gap-1 text-sm">
@@ -141,7 +141,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
             onChange={(event) => setQuantity(event.target.value)}
             type="number"
             min="1"
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="w-full min-w-0 rounded-md border border-slate-300 px-3 py-2"
           />
         </label>
         <button
@@ -155,8 +155,8 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
         {message ? <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{message}</p> : null}
       </aside>
 
-      <section className="route-sheet-page bg-white p-6 text-slate-900 shadow-sm print:shadow-none">
-        <div className="flex items-start justify-between border-b border-slate-300 pb-4">
+      <section className="route-sheet-page min-w-0 bg-white p-4 sm:p-6 text-slate-900 shadow-sm print:shadow-none">
+        <div className="flex flex-col gap-3 border-b border-slate-300 pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Hoja de ruta cabinets</p>
             <h1 className="mt-1 text-xl font-black">{sheet?.product_name || selectedSku}</h1>
@@ -166,7 +166,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
               {routeData.source?.snapshot_taken_at ? <><br />Instantanea: <strong>{new Date(routeData.source.snapshot_taken_at).toLocaleString('es-CO')}</strong></> : null}
             </p>
           </div>
-          <div className="text-right text-sm">
+          <div className="min-w-0 break-words text-sm sm:max-w-[45%] sm:text-right">
             <p><strong>SKU analisis:</strong> {selectedSku}</p>
             <p><strong>Orden:</strong> {orderNumber || 'POR DEFINIR'}</p>
             <p><strong>Cantidad:</strong> {quantity || '1'}</p>
@@ -181,7 +181,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
         ) : null}
 
         {routeData.source ? (
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
             <Section title="Perfiles por rol">
               {MATERIAL_ROLES.map((role) => {
                 const profile = routeData.source!.profiles?.[role]
@@ -201,7 +201,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
           </div>
         ) : null}
 
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
           <Section title="Totales piezas">
             <p className="text-sm"><strong>Cantidad piezas:</strong> {formatNumber(pieceTotals.count, 0)}</p>
             <p className="text-sm"><strong>Canto estimado:</strong> {formatNumber(pieceTotals.edgeMeters)} m</p>
@@ -213,71 +213,75 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
 
         <div className="mt-4">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-700">Piezas / despiece</h2>
-          <table className="w-full border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-100">
-                <th className="border border-slate-300 px-2 py-1 text-left">Coincidencia</th>
-                <th className="border border-slate-300 px-2 py-1 text-left">Letra</th>
-                <th className="border border-slate-300 px-2 py-1 text-left">Pieza</th>
-                <th className="border border-slate-300 px-2 py-1 text-left">Material</th>
-                <th className="border border-slate-300 px-2 py-1 text-right">Largo</th>
-                <th className="border border-slate-300 px-2 py-1 text-right">Ancho</th>
-                <th className="border border-slate-300 px-2 py-1 text-right">Cant.</th>
-                <th className="border border-slate-300 px-2 py-1 text-right">m canto</th>
-                <th className="border border-slate-300 px-2 py-1 text-left">Obs.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {operationalPieces.map((row) => (
-                <tr key={row.id}>
-                  <td className="border border-slate-300 px-2 py-1"><MatchBadge status={row.match_status} /></td>
-                  <td className="border border-slate-300 px-2 py-1 font-bold">{row.letter}</td>
-                  <td className="border border-slate-300 px-2 py-1">{row.piece_name}</td>
-                  <td className="border border-slate-300 px-2 py-1">{row.material_label}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{row.length_mm ?? '-'}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{row.width_mm ?? '-'}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(row.quantity * orderQty, 0)}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(calculatePieceEdgeMeters(row) * orderQty)}</td>
-                  <td className="border border-slate-300 px-2 py-1">{row.observation}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <Section title="Corte">
-            {textOrEmpty(routeData.sections.cutting.notes)}
-            <table className="mt-2 w-full border-collapse text-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full max-md:min-w-[640px] border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-100">
+                  <th className="border border-slate-300 px-2 py-1 text-left">Coincidencia</th>
+                  <th className="border border-slate-300 px-2 py-1 text-left">Letra</th>
+                  <th className="border border-slate-300 px-2 py-1 text-left">Pieza</th>
                   <th className="border border-slate-300 px-2 py-1 text-left">Material</th>
-                  <th className="border border-slate-300 px-2 py-1 text-left">Formato</th>
-                  <th className="border border-slate-300 px-2 py-1 text-right">Laminas</th>
-                  <th className="border border-slate-300 px-2 py-1 text-right">m2</th>
+                  <th className="border border-slate-300 px-2 py-1 text-right">Largo</th>
+                  <th className="border border-slate-300 px-2 py-1 text-right">Ancho</th>
+                  <th className="border border-slate-300 px-2 py-1 text-right">Cant.</th>
+                  <th className="border border-slate-300 px-2 py-1 text-right">m canto</th>
+                  <th className="border border-slate-300 px-2 py-1 text-left">Obs.</th>
                 </tr>
               </thead>
               <tbody>
-                {routeData.sections.cutting.board_consumptions.map((row) => (
+                {operationalPieces.map((row) => (
                   <tr key={row.id}>
+                    <td className="border border-slate-300 px-2 py-1"><MatchBadge status={row.match_status} /></td>
+                    <td className="border border-slate-300 px-2 py-1 font-bold">{row.letter}</td>
+                    <td className="border border-slate-300 px-2 py-1">{row.piece_name}</td>
                     <td className="border border-slate-300 px-2 py-1">{row.material_label}</td>
-                    <td className="border border-slate-300 px-2 py-1">{row.board_size_label}</td>
-                    <td className="border border-slate-300 px-2 py-1 text-right">{row.board_count ?? '-'}</td>
-                    <td className="border border-slate-300 px-2 py-1 text-right">{row.consumption_m2 ? formatNumber(row.consumption_m2 * orderQty) : '-'}</td>
+                    <td className="border border-slate-300 px-2 py-1 text-right">{row.length_mm ?? '-'}</td>
+                    <td className="border border-slate-300 px-2 py-1 text-right">{row.width_mm ?? '-'}</td>
+                    <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(row.quantity * orderQty, 0)}</td>
+                    <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(calculatePieceEdgeMeters(row) * orderQty)}</td>
+                    <td className="border border-slate-300 px-2 py-1">{row.observation}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Section title="Corte">
+            {textOrEmpty(routeData.sections.cutting.notes)}
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="border border-slate-300 px-2 py-1 text-left">Material</th>
+                    <th className="border border-slate-300 px-2 py-1 text-left">Formato</th>
+                    <th className="border border-slate-300 px-2 py-1 text-right">Laminas</th>
+                    <th className="border border-slate-300 px-2 py-1 text-right">m2</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {routeData.sections.cutting.board_consumptions.map((row) => (
+                    <tr key={row.id}>
+                      <td className="border border-slate-300 px-2 py-1">{row.material_label}</td>
+                      <td className="border border-slate-300 px-2 py-1">{row.board_size_label}</td>
+                      <td className="border border-slate-300 px-2 py-1 text-right">{row.board_count ?? '-'}</td>
+                      <td className="border border-slate-300 px-2 py-1 text-right">{row.consumption_m2 ? formatNumber(row.consumption_m2 * orderQty) : '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Section>
           <Section title="Canto">{textOrEmpty(routeData.sections.edging.notes)}</Section>
         </div>
 
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
           <MaterialSection title="Herrajes" rows={operationalHardware} orderQty={orderQty} notes={routeData.sections.hardware.notes} />
           <MaterialSection title="Empaque" rows={operationalPacking} orderQty={orderQty} notes={routeData.sections.packing.notes} />
         </div>
 
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
           <Section title="Perforacion">
             {textOrEmpty(routeData.sections.drilling.notes)}
             <ul className="mt-2 space-y-1 text-xs">
@@ -299,7 +303,7 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
 
         <div className="mt-4">
           <Section title="Tetris / niveles de empaque">
-            <div className="grid gap-2 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
               {routeData.sections.packing.levels.map((level) => (
                 <div key={level.id} className="rounded border border-slate-200 px-3 py-2 text-xs">
                   <p><strong>Nivel {level.level}:</strong> {level.piece_letters.join(' - ') || '-'}</p>
@@ -312,32 +316,34 @@ export function CabinetsRouteViewClient({ pilotSkus }: { pilotSkus: PilotSku[] }
 
         <div className="mt-4">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-700">Lista de materiales BOM SAP</h2>
-          <table className="w-full border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-100">
-                <th className="border border-slate-300 px-2 py-1 text-left">Tipo</th>
-                <th className="border border-slate-300 px-2 py-1 text-right">Nivel</th>
-                <th className="border border-slate-300 px-2 py-1 text-left">Codigo</th>
-                <th className="border border-slate-300 px-2 py-1 text-left">Descripcion</th>
-                <th className="border border-slate-300 px-2 py-1 text-right">Cant. x1</th>
-                <th className="border border-slate-300 px-2 py-1 text-right">Total</th>
-                <th className="border border-slate-300 px-2 py-1 text-left">Padre</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(sheet?.candidates ?? []).map((candidate) => (
-                <tr key={candidate.line_id}>
-                  <td className="border border-slate-300 px-2 py-1">{candidate.kind}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{candidate.level}</td>
-                  <td className="border border-slate-300 px-2 py-1 font-mono">{candidate.item_code}</td>
-                  <td className="border border-slate-300 px-2 py-1">{candidate.item_name || 'No encontrado'}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{candidate.qty}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(candidate.qty * orderQty)}</td>
-                  <td className="border border-slate-300 px-2 py-1 font-mono text-[10px]">{candidate.parent_item_code || '-'}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full max-md:min-w-[640px] border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100">
+                  <th className="border border-slate-300 px-2 py-1 text-left">Tipo</th>
+                  <th className="border border-slate-300 px-2 py-1 text-right">Nivel</th>
+                  <th className="border border-slate-300 px-2 py-1 text-left">Codigo</th>
+                  <th className="border border-slate-300 px-2 py-1 text-left">Descripcion</th>
+                  <th className="border border-slate-300 px-2 py-1 text-right">Cant. x1</th>
+                  <th className="border border-slate-300 px-2 py-1 text-right">Total</th>
+                  <th className="border border-slate-300 px-2 py-1 text-left">Padre</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(sheet?.candidates ?? []).map((candidate) => (
+                  <tr key={candidate.line_id}>
+                    <td className="border border-slate-300 px-2 py-1">{candidate.kind}</td>
+                    <td className="border border-slate-300 px-2 py-1 text-right">{candidate.level}</td>
+                    <td className="border border-slate-300 px-2 py-1 font-mono">{candidate.item_code}</td>
+                    <td className="border border-slate-300 px-2 py-1">{candidate.item_name || 'No encontrado'}</td>
+                    <td className="border border-slate-300 px-2 py-1 text-right">{candidate.qty}</td>
+                    <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(candidate.qty * orderQty)}</td>
+                    <td className="border border-slate-300 px-2 py-1 font-mono text-[10px]">{candidate.parent_item_code || '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {(sheet?.match_report.summary.pending_decisions ?? 0) > 0 ? (
@@ -395,26 +401,28 @@ function MaterialSection({
   return (
     <Section title={title}>
       {textOrEmpty(notes)}
-      <table className="mt-2 w-full border-collapse text-xs">
-        <thead>
-          <tr className="bg-slate-100">
-            <th className="border border-slate-300 px-2 py-1 text-left">Coincidencia</th>
-            <th className="border border-slate-300 px-2 py-1 text-left">Codigo</th>
-            <th className="border border-slate-300 px-2 py-1 text-left">Item</th>
-            <th className="border border-slate-300 px-2 py-1 text-right">Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td className="border border-slate-300 px-2 py-1"><MatchBadge status={row.match_status} /></td>
-              <td className="border border-slate-300 px-2 py-1 font-mono">{row.item_code}</td>
-              <td className="border border-slate-300 px-2 py-1">{row.item_name}</td>
-              <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(row.quantity * orderQty)} {row.uom || ''}</td>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="bg-slate-100">
+              <th className="border border-slate-300 px-2 py-1 text-left">Coincidencia</th>
+              <th className="border border-slate-300 px-2 py-1 text-left">Codigo</th>
+              <th className="border border-slate-300 px-2 py-1 text-left">Item</th>
+              <th className="border border-slate-300 px-2 py-1 text-right">Total</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className="border border-slate-300 px-2 py-1"><MatchBadge status={row.match_status} /></td>
+                <td className="border border-slate-300 px-2 py-1 font-mono">{row.item_code}</td>
+                <td className="border border-slate-300 px-2 py-1">{row.item_name}</td>
+                <td className="border border-slate-300 px-2 py-1 text-right">{formatNumber(row.quantity * orderQty)} {row.uom || ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Section>
   )
 }

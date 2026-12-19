@@ -3314,7 +3314,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
           <input autoFocus value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') searchReferences() }} placeholder="Código o nombre del producto" className="h-9 min-w-0 flex-1 border border-slate-300 px-3 text-sm outline-none ring-sky-600 focus:ring-1" />
           <button type="button" title="Buscar referencias" onClick={searchReferences} disabled={isPending} className="inline-flex h-9 w-9 items-center justify-center border border-slate-300 text-slate-700 disabled:opacity-50"><Search className="h-4 w-4" /></button>
         </div>
-        <div className="mt-3 grid max-h-64 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 max-h-64 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-3">
           {candidates.map(candidate => {
             const selected = candidate.referenceId === selectedCandidate?.referenceId
             return <button key={candidate.referenceId} type="button" onClick={() => selectReference(candidate)} className={`border px-3 py-2 text-left ${selected ? 'border-sky-400 bg-sky-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}>
@@ -3348,7 +3348,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
             />
             <button type="button" title="Buscar referencias" onClick={searchReferences} disabled={isPending} className="inline-flex h-9 w-9 items-center justify-center border border-slate-300 text-slate-700 disabled:opacity-50"><Search className="h-4 w-4" /></button>
           </div>
-          <div className="mt-3 grid max-h-64 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 max-h-64 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-3">
             {candidates.map(candidate => {
               const selected = candidate.referenceId === selectedCandidate?.referenceId
               return <button key={candidate.referenceId} type="button" onClick={() => selectReference(candidate)} className={`border px-3 py-2 text-left ${selected ? 'border-sky-400 bg-sky-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}>
@@ -3404,7 +3404,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
               <input autoFocus value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') searchReferences() }} placeholder="Código o descripción del producto" className="h-9 min-w-0 flex-1 border border-slate-300 px-3 text-sm outline-none ring-sky-600 focus:ring-1" />
               <button type="button" title="Buscar referencias" onClick={searchReferences} disabled={isPending} className="inline-flex h-9 w-9 items-center justify-center border border-slate-300 text-slate-700 disabled:opacity-50"><Search className="h-4 w-4" /></button>
             </div>
-            <div className="mt-3 grid max-h-64 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 max-h-64 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-3">
               {candidates.map(candidate => {
                 const selected = candidate.referenceId === selectedCandidate?.referenceId
                 return <button key={candidate.referenceId} type="button" onClick={() => selectReference(candidate)} className={`border px-3 py-2 text-left ${selected ? 'border-sky-400 bg-sky-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}>
@@ -3460,7 +3460,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                     </button>
                     </div>
                   </div>
-                  <div className="grid border-b border-violet-100 bg-white text-sm sm:grid-cols-3">
+                  <div className="grid grid-cols-1 border-b border-violet-100 bg-white text-sm sm:grid-cols-3">
                     <div className="border-b border-violet-100 px-5 py-3 sm:border-b-0 sm:border-r"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Patron principal</p><p className="mt-1 font-mono font-semibold text-slate-900">{boardReferenceProfile ?? 'Pendiente'}</p><p className="mt-1 text-xs text-slate-500">Perfiles vistos: {boardReferenceProfiles.join(', ') || '-'}</p></div>
                     <div className="border-b border-violet-100 px-5 py-3 sm:border-b-0 sm:border-r"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Consumo normalizado</p><p className="mt-1 font-mono font-semibold text-slate-900">{boardStandardConsumption === null ? 'Pendiente' : formatMatrixQuantity(boardStandardConsumption)}</p><p className="mt-1 text-xs text-slate-500">Mayor consumo observado por rol, sin depender del formato.</p></div>
                     <div className="px-5 py-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pendientes de contraste</p><p className="mt-1 font-semibold text-slate-900">{boardExceptionRows.length} caso(s)</p><p className="mt-1 text-xs text-slate-500">{boardStandardRows.length} fila(s) válidas y alineadas para construcción BOM base.</p></div>
@@ -3495,14 +3495,14 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                   {boardConditionalReviewRows.length > 0 ? <section className="border-t border-violet-100 bg-violet-50 px-5 py-4 text-sm text-violet-950">
                     <p className="font-semibold">Reglas condicionales vigentes</p>
                     <p className="mt-1 text-xs text-violet-900">Ya están guardadas en Supabase, pero no se cuentan como filas válidas de la BOM base. Revalídalas para consultar SAP nuevamente y continuar con cualquier caso Dual que aparezca.</p>
-                    <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                    <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
                       {boardConditionalReviewRows.map(row => <label key={row.key} className="flex cursor-pointer items-start gap-3 border border-violet-200 bg-white p-3 text-xs">
                         <input aria-label={`Revalidar regla condicional del color ${row.sourceColorCode}`} type="checkbox" checked={selectedBoardColors[row.sourceColorCode] === true} onChange={event => { setSelectedBoardColors(current => ({ ...current, [row.sourceColorCode]: event.target.checked })); setVisibleBoardCoverageColorCodes([]); setSelectedBoardInactiveAppSkus({}); setBoardColorRuleEditor(null); setBoardMatrixMessage(null) }} />
                         <span><span className="block font-mono font-semibold text-slate-900">{row.sourceColorCode} · {boardRoleLabel(row)}</span><span className="mt-1 block font-mono text-slate-600">Base: {row.proposedColorCode ?? row.sourceColorCode} · {row.proposedMaterialProfile ?? 'perfil por referencia'}</span><span className="mt-1 block text-violet-900">Seleccionar para revalidar en SAP.</span></span>
                       </label>)}
                     </div>
                   </section> : null}
-                  {boardStandardRows.length > 0 ? <details className="border-t border-violet-100 bg-slate-50 px-5 py-3 text-sm text-slate-700"><summary className="cursor-pointer font-semibold text-violet-900">Ver {boardStandardRows.length} fila(s) válidas y alineadas para construcción BOM base</summary><div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{boardStandardRows.map(row => <div key={row.key} className="border border-slate-200 bg-white px-3 py-2 text-xs"><p className="font-mono font-semibold text-slate-900">{row.sourceColorCode} · {boardRoleLabel(row)}</p><p className="mt-1 font-mono text-slate-600">{row.observedColorCodes.join(', ')} · {row.observedMaterialProfiles.join(', ')}</p>{row.hasPersistedBoardResolution ? <p className="mt-1 text-emerald-800">Configuración de tableros guardada; SAP se contrasta solo al revalidar.</p> : null}{!row.isProductColorMatch && row.proposedColorCode ? <p className="mt-1 text-emerald-800">Regla configurada: color interno {row.proposedColorCode}</p> : null}<p className="mt-1 text-slate-500">Máx. {row.normalizedConsumptionQty === null ? 'pendiente' : formatMatrixQuantity(row.normalizedConsumptionQty)}</p></div>)}</div></details> : null}
+                  {boardStandardRows.length > 0 ? <details className="border-t border-violet-100 bg-slate-50 px-5 py-3 text-sm text-slate-700"><summary className="cursor-pointer font-semibold text-violet-900">Ver {boardStandardRows.length} fila(s) válidas y alineadas para construcción BOM base</summary><div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">{boardStandardRows.map(row => <div key={row.key} className="border border-slate-200 bg-white px-3 py-2 text-xs"><p className="font-mono font-semibold text-slate-900">{row.sourceColorCode} · {boardRoleLabel(row)}</p><p className="mt-1 font-mono text-slate-600">{row.observedColorCodes.join(', ')} · {row.observedMaterialProfiles.join(', ')}</p>{row.hasPersistedBoardResolution ? <p className="mt-1 text-emerald-800">Configuración de tableros guardada; SAP se contrasta solo al revalidar.</p> : null}{!row.isProductColorMatch && row.proposedColorCode ? <p className="mt-1 text-emerald-800">Regla configurada: color interno {row.proposedColorCode}</p> : null}<p className="mt-1 text-slate-500">Máx. {row.normalizedConsumptionQty === null ? 'pendiente' : formatMatrixQuantity(row.normalizedConsumptionQty)}</p></div>)}</div></details> : null}
                   <div className="border-t border-violet-100 px-5 py-4 text-sm text-slate-700">
                     {lastBoardMatrixAnalyzedColorCodes.length > 0 ? <p>Análisis SAP recién consultado para {lastBoardMatrixAnalyzedColorCodes.length} color(es); los resultados concilian esa evidencia con el catálogo de Supabase.</p> : null}
                     {boardMatrixMessage ? <p className="mt-2 font-medium text-slate-800" aria-live="polite">{boardMatrixMessage}</p> : null}
@@ -3547,7 +3547,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                            <p className="mt-1 text-xs">Supabase: {result.supabaseActiveSkuCount} SKU activos no kit · Excluidos por SAP: {result.excludedInactiveSapSkuCount} inactivo(s) y {result.excludedKitSkuCount} kit(s).</p>
                            {result.boardProfileConditions.length > 0 ? <div className="mt-3 border border-violet-200 bg-white p-2 text-xs text-violet-950"><p className="font-semibold">Reglas condicionales de tablero vigentes</p>{result.boardProfileConditions.map(rule => <p key={rule.rule_id} className="mt-1 font-mono">Si perfil base {rule.source_material_profile}: tablero {rule.target_color_code} · {rule.target_material_profile}</p>)}</div> : null}
                            <details className="mt-2 text-xs text-slate-700"><summary className="cursor-pointer font-semibold text-violet-900">Ver los {result.sapActiveSkus.length} SKU de venta incluidos</summary><div className="mt-2 space-y-1 border-l-2 border-violet-200 pl-3 font-mono"><p className="font-sans text-slate-600">Solo códigos V*, versión 000; el tablero CMPD no cuenta como SKU de cobertura.</p>{result.sapActiveSkus.map(sku => <p key={sku.skuComplete}><span className="font-semibold">{sku.skuComplete}</span> · {sku.skuItemName ?? 'Sin nombre SAP'} · {sku.bomRead ? 'LdM leída' : 'LdM no leída'}</p>)}</div></details>
-                          {visibleReports.length > 0 ? <div className="mt-3 grid gap-2 xl:grid-cols-2">
+                          {visibleReports.length > 0 ? <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-2">
                             {visibleReports.map(report => <div key={report.key} className={`border p-3 text-xs ${boardCoverageReportClass(report.kind)}`}>
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <p className="font-semibold">{report.role === 'role_pending' ? 'Pendiente de definir' : scopeLabel(report.role)}</p>
@@ -3559,7 +3559,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                                {report.profileSummaries.length > 1 ? <div className="mt-3 border border-current/20 bg-white/70 p-2">
                                  <p className="font-semibold">Patrones exactos observados en SAP</p>
                                  <p className="mt-1 text-slate-600">Cada conteo relaciona el tablero con su propio perfil; el orden de las listas superiores no implica correspondencia.</p>
-                                 <div className="mt-2 grid gap-2 md:grid-cols-2">
+                                 <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
                                    {report.profileSummaries.map(summary => <div key={`${summary.boardColorCode}:${summary.materialProfile}`} className="border border-slate-300 bg-white p-2 text-slate-800"><p className="font-mono font-semibold">{summary.boardColorCode} · {summary.materialProfile}: {summary.skuCount} SKU</p>{summary.examples.map(example => <p key={`${summary.boardColorCode}:${summary.materialProfile}:${example.skuComplete}`} className="mt-1 font-mono text-[11px] text-slate-600">{example.skuComplete} · {example.itemCode}</p>)}</div>)}
                                  </div>
                                </div> : null}
@@ -3584,7 +3584,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                                   {report.examples.map(example => <p key={`${report.key}:${example.skuComplete}:${example.itemCode}`}><span className="font-mono font-semibold">{example.skuComplete}</span> · {example.skuItemName ?? 'Sin nombre SAP'} · <span className="font-mono">{example.itemCode}</span> · tablero {example.boardColorCode} · {example.materialProfile ?? 'perfil pendiente'} · {formatMatrixQuantity(example.qty)}{example.skuBoardPatterns.length > 1 ? ` · En este SKU: ${example.skuBoardPatterns.join(' + ')}` : ''}</p>)}
                                 </div>
                               </div> : null}
-                               {report.kind === 'variation' ? <div className="mt-3 grid gap-2 md:grid-cols-3">
+                               {report.kind === 'variation' ? <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
                                   {report.profileSummaries.map(summary => <div key={`${summary.boardColorCode}:${summary.materialProfile}`} className="border border-slate-300 bg-white p-2 text-slate-800">
                                     <p className="font-mono font-semibold">{summary.boardColorCode} · {summary.materialProfile}: {summary.skuCount} SKU</p>
                                    <p className="mt-1 text-slate-600">Ejemplos SAP:</p>
@@ -3634,7 +3634,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                              <p className="font-semibold">Casos Dual de tableros detectados por SAP</p>
                              <p className="mt-1 text-slate-600">Cada caso reúne SKU con exactamente dos tableros. La mayor área observada propone estructura y la menor frente; elige un único caso para el color o guárdalo como override de esos SKU.</p>
                               {pendingRoleAlreadyGroupedAsDual ? <p className="mt-1 text-slate-600">Los SKU sin rol publicado ya están agrupados en estos casos Dual; no se repiten como pendiente separado.</p> : null}
-                              <div className="mt-3 grid gap-3 xl:grid-cols-2">
+                              <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
                                {boardDualCandidates.map((dualCandidate, index) => {
                                  const candidateKey = boardDualCandidateKey(dualCandidate)
                                  const overrideKey = boardDualCandidateOverrideKey(dualCandidate)
@@ -3764,7 +3764,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                       <p className="font-semibold">Conflicto Dual para {sourceColorCode}</p>
                       <p className="mt-1 text-xs">La fila unicolor de la tabla se conserva para el catálogo completo. Elige como máximo un caso Dual global; cada caso alterno puede corregirse en SAP, inactivarse o guardarse como override por SKU.</p>
                       <p className="mt-1 text-xs font-semibold">Unicolor global que se conservará: {matrixCoverage?.results.find(result => result.sourceColorCode === sourceColorCode)?.targetColorCode ?? 'el valor de la tabla'}.</p>
-                      <div className="mt-3 grid gap-3 xl:grid-cols-2">
+                      <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
                         {candidates.map((candidate, candidateIndex) => {
                           const candidateOverrideKey = matrixDualCandidateOverrideKey(candidate)
                           const candidateIsSelectedAsDual = isMatrixDualCandidateSelected(selectedMatrixHybridCases, candidate)
@@ -3957,7 +3957,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                                 <button type="button" onClick={() => toggleMatrixSkuOverrideEditor(mismatchKey)} className="mt-2 border border-sky-300 bg-white px-2 py-1 font-semibold text-sky-950">
                                   {matrixSkuOverrideEditors[mismatchKey] ? 'Ocultar override SKU' : 'Crear override SKU'}
                                 </button>
-                                {matrixSkuOverrideEditors[mismatchKey] ? <div className="mt-2 grid gap-2 sm:grid-cols-[120px_1fr_auto]">
+                                {matrixSkuOverrideEditors[mismatchKey] ? <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[120px_1fr_auto]">
                                   <input
                                     value={overrideDraft.targetColorCode}
                                     onChange={event => updateMatrixSkuOverrideDraft(mismatchKey, { targetColorCode: event.target.value.toUpperCase().slice(0, 4) })}
@@ -4036,7 +4036,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                     </span>
                   </div>
                 </div>
-                <div className="grid divide-y divide-slate-200 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                <div className="grid grid-cols-1 divide-y divide-slate-200 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                   <div className="px-5 py-4">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Colores en la app</p>
                     <p className="mt-1 text-2xl font-bold text-slate-950">{workspace.run.sourceSkuCount}</p>
@@ -4566,7 +4566,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
                               </button>
                             </div>
                             {isOverrideEditorOpen ? <>
-                            <div className="mt-3 grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2 lg:grid-cols-3">
+                            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2 lg:grid-cols-3">
                               <label className="grid gap-1 text-xs font-semibold text-slate-600">
                                 Alcance
                                 <select
@@ -4713,7 +4713,7 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
           <section role="dialog" aria-modal="true" aria-labelledby="board-color-rule-title" className="w-full max-w-lg border border-emerald-200 bg-white p-5 shadow-xl">
             <h2 id="board-color-rule-title" className="text-lg font-semibold text-slate-950">Configurar regla global del color {boardColorRuleEditor.sourceColorCode}</h2>
             <p className="mt-2 text-sm text-slate-700">La regla se guarda directamente en la configuración del color y se aplica cuando una BOM use el rol <strong>Tablero producto completo</strong>.</p>
-            <dl className="mt-4 grid gap-3 border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-950 sm:grid-cols-3">
+            <dl className="mt-4 grid grid-cols-1 gap-3 border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-950 sm:grid-cols-3">
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Color producto</dt><dd className="mt-1 font-mono font-semibold">{boardColorRuleEditor.sourceColorCode}</dd></div>
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Tablero interno</dt><dd className="mt-1 font-mono font-semibold">{boardColorRuleEditor.boardColorCode}</dd></div>
               <div><dt className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Perfil</dt><dd className="mt-1 font-mono font-semibold">{boardColorRuleEditor.materialProfile}</dd></div>
@@ -4758,10 +4758,10 @@ export function ReferenceBomImportClient({ initialCandidates }: Props) {
       ) : null}
       {colorEditor ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
-          <section role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto border border-slate-200 bg-white p-5 shadow-xl">
+          <section role="dialog" aria-modal="true" className="max-h-[90dvh] w-full max-w-xl overflow-y-auto border border-slate-200 bg-white p-5 shadow-xl">
             <h2 className="text-lg font-semibold text-slate-950">Editar color {colorEditor.color.code_4dig}</h2>
             <p className="mt-1 text-sm text-slate-600">Cambios de configuración para {scopeLabel(colorEditor.finding.proposedScope)}. Al guardar, vuelve a consultar SAP para recalcular la revisión.</p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-sm font-semibold text-slate-700">Nombre SAP
                 <input value={colorEditor.color.name_color_sap} onChange={event => setColorEditor(current => current ? { ...current, color: { ...current.color, name_color_sap: event.target.value.toUpperCase() } } : current)} className="h-9 border border-slate-300 px-2" />
               </label>
