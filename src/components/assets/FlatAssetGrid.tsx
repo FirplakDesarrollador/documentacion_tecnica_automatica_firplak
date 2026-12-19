@@ -38,7 +38,7 @@ export function FlatAssetGrid({ assets, defaultNames }: Props) {
     }
 
     return (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-4">
             {assets.map((asset: AssetRow) => {
                 const isDefault = defaultNames.includes(asset.name)
                 return (
@@ -81,7 +81,7 @@ export function FlatAssetGrid({ assets, defaultNames }: Props) {
                                     <span className="ml-1 text-[8px] text-slate-400 font-normal">(Sistema)</span>
                                 )}
                             </p>
-                            <div className="flex items-center gap-1 pt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <div className="flex flex-wrap items-center gap-1 pt-1 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity">
                                 <EditAssetDialog
                                     assetId={asset.id}
                                     assetName={asset.name}

@@ -341,7 +341,7 @@ export function IsometricAssociationDialog({
                     </Button>
                 )} 
             />
-            <DialogContent className="max-w-md sm:max-w-xl p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <DialogContent className="sm:max-w-xl p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90dvh]">
                 <DialogHeader className="p-6 pb-2 shrink-0">
                     <DialogTitle className="text-xl font-bold text-slate-900 flex items-center gap-2">
                         <Box className="h-5 w-5 text-indigo-500" />
@@ -541,7 +541,7 @@ export function IsometricAssociationDialog({
                     )}
                 </div>
 
-                <DialogFooter className="p-4 bg-slate-50 border-t border-slate-100 shrink-0">
+                <DialogFooter className="mx-0 mb-0 p-4 bg-slate-50 border-t border-slate-100 shrink-0">
                     <Button variant="ghost" className="hover:bg-slate-200" onClick={() => setOpen(false)} disabled={submitting || uploading}>
                         Cancelar
                     </Button>

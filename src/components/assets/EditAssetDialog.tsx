@@ -252,7 +252,7 @@ export function EditAssetDialog({ assetId, assetName, assetType, isDefault }: Pr
                 "transition-all duration-300 overflow-hidden p-0 bg-white border-slate-200 shadow-2xl",
                 showRelationships ? "sm:max-w-[700px]" : "sm:max-w-[425px]"
             )}>
-                <div className="flex flex-col h-full max-h-[90vh]">
+                <div className="flex flex-col h-full max-h-[90dvh]">
                     <DialogHeader className="p-6 pb-4 border-b border-slate-100 shrink-0">
                         <DialogTitle className="text-xl font-bold text-slate-900 flex items-center gap-2">
                             <div className="p-2 bg-indigo-50 rounded-lg">
@@ -391,7 +391,7 @@ export function EditAssetDialog({ assetId, assetName, assetType, isDefault }: Pr
                                                                     size="icon" 
                                                                     variant="ghost" 
                                                                     onClick={() => handleUnlinkRef(ref)}
-                                                                    className="h-8 w-8 text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-all rounded-lg opacity-0 group-hover:opacity-100"
+                                                                    className="h-8 w-8 text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-all rounded-lg [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100"
                                                                 >
                                                                     <Unlink className="h-3.5 w-3.5" />
                                                                 </Button>
@@ -458,7 +458,7 @@ export function EditAssetDialog({ assetId, assetName, assetType, isDefault }: Pr
                                                                     size="icon" 
                                                                     variant="ghost" 
                                                                     onClick={() => handleUnlinkVersion(ver)}
-                                                                    className="h-8 w-8 text-amber-300 hover:text-rose-600 hover:bg-rose-50 transition-all rounded-lg opacity-0 group-hover:opacity-100"
+                                                                    className="h-8 w-8 text-amber-300 hover:text-rose-600 hover:bg-rose-50 transition-all rounded-lg [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100"
                                                                 >
                                                                     <Unlink className="h-3.5 w-3.5" />
                                                                 </Button>
@@ -520,7 +520,7 @@ export function EditAssetDialog({ assetId, assetName, assetType, isDefault }: Pr
                                                                     size="icon"
                                                                     variant="ghost"
                                                                     onClick={() => handleUnlinkOther(link)}
-                                                                    className="h-8 w-8 text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-all rounded-lg opacity-0 group-hover:opacity-100"
+                                                                    className="h-8 w-8 text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-all rounded-lg [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100"
                                                                 >
                                                                     <Unlink className="h-3.5 w-3.5" />
                                                                 </Button>
@@ -551,7 +551,7 @@ export function EditAssetDialog({ assetId, assetName, assetType, isDefault }: Pr
                         )}
                     </div>
 
-                    <DialogFooter className="p-6 border-t border-slate-100 bg-slate-50/50 shrink-0">
+                    <DialogFooter className="mx-0 mb-0 p-4 sm:p-6 border-t border-slate-100 bg-slate-50/50 shrink-0">
                         <Button 
                             variant="ghost" 
                             onClick={() => setOpen(false)} 
