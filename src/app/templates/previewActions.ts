@@ -12,6 +12,15 @@ import {
     type CatalogTarget,
     type TemplateBrandScope,
 } from '@/lib/templates/catalogScope'
+import { buildLongestPreview, type LongestPreview, type PreviewRow } from '@/lib/templates/longestPreview'
+import {
+    extractPrintCatalogFacts,
+    normalizePrintApplicability,
+    normalizePrintDocumentType,
+    scorePrintApplicability,
+} from '@/lib/templates/printDocumentSelection'
+import { getVariableValue } from '@/lib/export/exportUtils'
+import { enrichProductData } from '@/lib/engine/productUtils'
 import { assertPermission } from '@/utils/auth/access'
 
 export type TemplatePreviewTargetOption = {
@@ -33,7 +42,15 @@ export type TemplatePreviewTargetContext = CatalogTargetContext & {
     color: string
 }
 
+/** De dónde salen los datos de la plantilla: el catálogo o una base externa. */
+export type TemplatePreviewSource =
+    | { scope: CatalogScope; brandScope?: TemplateBrandScope; privateLabelClientName?: string | null }
+    | { datasetId: string }
+
 const SEARCH_MINIMUM_LENGTH = 1
+const PREVIEW_PAGE_SIZE = 500
+const PREVIEW_MAX_ROWS = 10_000
+const MAX_VARIABLE_VALUES = 60
 
 function normalizePreviewTarget(target: unknown): CatalogTarget | null {
     if (!target || typeof target !== 'object') return null
@@ -166,23 +183,67 @@ export async function getTemplatePreviewTarget(
     return isAvailable ? withPreviewAliases(context) : null
 }
 
-export async function getTemplatePreviewBase(
-    scope: CatalogScope,
-    brandScope: TemplateBrandScope = 'firplak',
-    privateLabelClientName?: string | null,
-): Promise<TemplatePreviewTargetContext | null> {
+async function loadPreviewRows(source: TemplatePreviewSource): Promise<PreviewRow[]> {
+    if ('datasetId' in source) {
+        const rows = await dbQuery(
+            'SELECT data_json FROM public.custom_dataset_rows WHERE dataset_id = $1 LIMIT $2',
+            [source.datasetId, PREVIEW_MAX_ROWS],
+        ) as { data_json: unknown }[]
+        return rows
+            .map(row => typeof row.data_json === 'string' ? JSON.parse(row.data_json) as unknown : row.data_json)
+            .filter((row): row is PreviewRow => typeof row === 'object' && row !== null && !Array.isArray(row))
+    }
+
+    if (!isCatalogScope(source.scope)) return []
+    const query = {
+        scope: source.scope,
+        brandScope: getTemplateBrandScope(source.brandScope),
+        privateLabelClientName: source.privateLabelClientName,
+        sort: 'name_length' as const,
+        limit: PREVIEW_PAGE_SIZE,
+    }
+    const first = await listCatalogTargetContexts(query)
+    const total = Math.min(first.totalCount, PREVIEW_MAX_ROWS)
+    const offsets = Array.from({ length: Math.max(0, Math.ceil(total / PREVIEW_PAGE_SIZE) - 1) }, (_, index) => (index + 1) * PREVIEW_PAGE_SIZE)
+    const rest = await Promise.all(offsets.map(offset => listCatalogTargetContexts({ ...query, offset })))
+    return [first, ...rest].flatMap(page => page.targets).map(withPreviewAliases)
+}
+
+/** Productos a los que aplica la plantilla según su configuración de impresión. */
+async function filterApplicableRows(rows: PreviewRow[], templateId: string): Promise<PreviewRow[]> {
+    const [template] = await dbQuery(
+        'SELECT document_type, print_applicability FROM public.plantillas_doc_tec WHERE id = $1',
+        [templateId],
+    ) as { document_type: string | null; print_applicability: unknown }[]
+    if (!template) return rows
+    const applicability = normalizePrintApplicability(template.print_applicability)
+    const documentType = normalizePrintDocumentType(template.document_type)
+    const applicable = rows.filter(row => scorePrintApplicability(applicability, extractPrintCatalogFacts(row), documentType) !== null)
+    return applicable.length > 0 ? applicable : rows
+}
+
+/** El valor más largo de cada variable, tomado de todos los productos que aplican a la plantilla. */
+export async function getTemplateLongestPreview(
+    templateId: string,
+    source: TemplatePreviewSource,
+    fields: string[],
+    iconFields: string[],
+): Promise<LongestPreview | null> {
     await assertTemplateAccess()
+    const rows = await loadPreviewRows(source)
+    const applicableRows = 'datasetId' in source ? rows : await filterApplicableRows(rows, templateId)
+    return buildLongestPreview(applicableRows, fields, iconFields)
+}
 
-    if (!isCatalogScope(scope)) return null
-    const result = await listCatalogTargetContexts({
-        scope,
-        brandScope: getTemplateBrandScope(brandScope),
-        privateLabelClientName,
-        sort: 'name_length',
-        limit: 1,
-    })
-
-    return result.targets[0] ? withPreviewAliases(result.targets[0]) : null
+/** Valores existentes de una variable, para sugerirlos al escribir una condición. */
+export async function getTemplateVariableValues(source: TemplatePreviewSource, field: string): Promise<string[]> {
+    await assertTemplateAccess()
+    const values = new Set<string>()
+    for (const row of await loadPreviewRows(source)) {
+        const value = getVariableValue(enrichProductData(row), field).trim()
+        if (value) values.add(value)
+    }
+    return [...values].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).slice(0, MAX_VARIABLE_VALUES)
 }
 
 export async function getRandomTemplatePreviewTarget(
