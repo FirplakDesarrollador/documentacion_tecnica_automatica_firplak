@@ -57,7 +57,7 @@ export function DeleteTemplateButton({ id }: { id: string }) {
             </Button>
 
             <Dialog open={open} onOpenChange={(val) => !val && handleCancel()}>
-                <DialogContent className="max-h-none w-[calc(100%-2rem)] max-w-lg overflow-hidden sm:max-w-lg">
+                <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>Eliminar Plantilla {step > 2 ? '🔥' : '⚠️'}</DialogTitle>
                         <DialogDescription className="pt-4 text-base font-medium text-slate-800">

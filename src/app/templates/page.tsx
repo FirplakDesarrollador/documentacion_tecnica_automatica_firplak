@@ -116,7 +116,7 @@ export default async function TemplatesPage() {
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-slate-900">Diseñador de Plantillas</h1>
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Diseñador de Plantillas</h1>
                     <p className="text-slate-500 mt-2 text-sm max-w-2xl">
                         Gestiona la estructura visual y las variables de datos para cada tipo de documento generado.
                     </p>

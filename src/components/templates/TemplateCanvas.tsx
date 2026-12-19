@@ -2928,12 +2928,12 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     }
 
     return (
-        <div className="flex-1 flex min-h-0 flex-col gap-4 overflow-y-auto xl:flex-row xl:overflow-hidden">
+        <div className="flex flex-col gap-4 xl:min-h-0 xl:flex-1 xl:flex-row xl:overflow-hidden">
             {/* Toolbar / Canvas Area */}
-            <div className="flex min-h-[28rem] min-w-0 flex-1 flex-col gap-3 overflow-hidden xl:min-h-0">
+            <div className="flex min-w-0 flex-col gap-3 xl:min-h-0 xl:flex-1 xl:overflow-hidden">
                 <div className="shrink-0 rounded-xl border bg-white p-3 shadow-sm">
                     <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2" aria-label="Agregar elementos al lienzo">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:basis-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-1" aria-label="Agregar elementos al lienzo">
                         <Button variant="outline" size="sm" onClick={() => addElement('text')}>
                             <Type className="h-4 w-4 mr-2" /> Texto
                         </Button>
@@ -2974,7 +2974,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                         </Button>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-2">
+                        <div className="flex shrink-0 items-center gap-1 sm:border-l sm:border-slate-200 sm:pl-2">
                         <Button variant="ghost" size="icon" disabled={historyIndex <= 0} onClick={undo} title="Deshacer (Ctrl+Z)">
                             <Undo2 className="h-4 w-4" />
                         </Button>
@@ -3030,7 +3030,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
                     </div>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                        <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                        <div className="flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
                             <Button
                                 variant="ghost"
                                 size="icon-sm"
@@ -3077,7 +3077,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 Guia
                             </Button>
                         </div>
-                        <div className="ml-auto flex shrink-0 items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>button]:flex-1 sm:ml-auto sm:shrink-0">
                             <Button variant={isPreviewMode ? 'default' : 'secondary'} className={isPreviewMode ? 'bg-indigo-600 hover:bg-indigo-700' : ''} onClick={handleTogglePreview}>
                                 {isPreviewMode ? <EyeOff className="mr-2 h-4 w-4" /> : <Eye className="mr-2 h-4 w-4" />}
                                 {isPreviewMode ? 'Salir de Preview' : 'Live Preview'}
@@ -3125,7 +3125,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                         </Button>
 
                         {isCoreCatalog && (
-                            <div className="relative min-w-[17rem] flex-1 basis-[22rem]">
+                            <div className="relative w-full min-w-0 flex-1 basis-full sm:min-w-[17rem] sm:basis-[22rem]">
                                 <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-indigo-400" />
                                 <Input
                                     type="search"
@@ -3203,7 +3203,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                 {/* The Canvas Area */}
                 <div
                     ref={workbenchRef}
-                    className="min-h-0 flex-1 overflow-auto rounded-xl border bg-slate-100 shadow-inner"
+                    className="h-[55dvh] min-h-72 overflow-auto overscroll-contain rounded-xl border bg-slate-100 shadow-inner xl:h-auto xl:min-h-0 xl:flex-1"
                 >
                     <div
                         className="min-h-full p-8 flex items-start justify-center"
@@ -3429,7 +3429,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
             {/* Properties Panel */}
             <div className="flex w-full shrink-0 flex-col xl:h-full xl:w-[clamp(20rem,23vw,25rem)]">
-                <Card className="flex min-h-[32rem] flex-1 flex-col overflow-hidden bg-slate-50/50 shadow-inner xl:min-h-0">
+                <Card className="flex flex-1 flex-col overflow-hidden bg-slate-50/50 shadow-inner xl:min-h-0">
                     <div className="shrink-0 border-b border-slate-200 bg-white/50 p-4 backdrop-blur-sm">
                         <h3 className="font-bold text-slate-800 flex items-center gap-2">
                             <Box className="h-4 w-4 text-indigo-500" />
@@ -3472,7 +3472,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                         </div>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto p-4 pb-10 custom-scrollbar">
+                    <div className="p-4 pb-10 custom-scrollbar xl:flex-1 xl:overflow-y-auto">
                     {propertiesPanelTab === 'element' ? (
                         activeEl ? (
                         <div className="flex flex-col gap-4">
@@ -4795,7 +4795,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                     setPendingHref(null)
                 }
             }}>
-                <DialogContent className="max-h-none w-[calc(100%-2rem)] max-w-xl overflow-hidden sm:max-w-xl">
+                <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>¡Cuidado! Tienes cambios sin guardar</DialogTitle>
                         <DialogDescription className="pt-2">

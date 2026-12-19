@@ -80,20 +80,20 @@ export function DuplicateTemplateDialog({
                         </DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4 py-4">
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="name" className="text-right">
+                        <div className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-4 sm:gap-4">
+                            <Label htmlFor="name" className="sm:text-right">
                                 Nombre
                             </Label>
                             <Input 
                                 id="name" 
                                 name="name" 
                                 defaultValue={`${originalName} (Copia)`}
-                                className="col-span-3" 
+                                className="sm:col-span-3"
                                 required 
                             />
                         </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="data_source" className="text-right leading-tight">
+                        <div className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-4 sm:gap-4">
+                            <Label htmlFor="data_source" className="sm:text-right leading-tight">
                                 Fuente de Datos
                             </Label>
                             <select
@@ -101,14 +101,14 @@ export function DuplicateTemplateDialog({
                                 name="data_source" 
                                 defaultValue={originalDataSource || "core_firplak"}
                                 required
-                                className="col-span-3 flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm ring-offset-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                className="sm:col-span-3 flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm ring-offset-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
                                 <option value="core_firplak">Catálogo Core: Productos Firplak</option>
                                 <option value="custom_datasets">Bases de Datos (Genérico)</option>
                             </select>
                         </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="width" className="text-right">
+                        <div className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-4 sm:gap-4">
+                            <Label htmlFor="width" className="sm:text-right">
                                 Ancho (mm)
                             </Label>
                             <Input 
@@ -117,12 +117,12 @@ export function DuplicateTemplateDialog({
                                 type="number" 
                                 step="0.1" 
                                 defaultValue={originalWidth} 
-                                className="col-span-3" 
+                                className="sm:col-span-3"
                                 required 
                             />
                         </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="height" className="text-right">
+                        <div className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-4 sm:gap-4">
+                            <Label htmlFor="height" className="sm:text-right">
                                 Alto (mm)
                             </Label>
                             <Input 
@@ -131,7 +131,7 @@ export function DuplicateTemplateDialog({
                                 type="number" 
                                 step="0.1" 
                                 defaultValue={originalHeight} 
-                                className="col-span-3" 
+                                className="sm:col-span-3"
                                 required 
                             />
                         </div>

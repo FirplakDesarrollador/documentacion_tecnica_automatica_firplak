@@ -87,13 +87,13 @@ export default async function TemplateBuilderPage({
     }
 
     return (
-        <div className="flex flex-col gap-6 h-full overflow-hidden">
-            <div className="flex items-center gap-4 shrink-0">
+        <div className="flex flex-col gap-4 xl:h-full xl:gap-6 xl:overflow-hidden">
+            <div className="flex shrink-0 items-start gap-2 sm:items-center sm:gap-4">
                 <Link href="/templates" className="p-2 hover:bg-muted rounded-full transition-colors">
                     <ArrowLeft className="h-5 w-5" />
                 </Link>
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight">Constructor - {template.name}</h1>
+                    <h1 className="break-words text-xl font-bold tracking-tight sm:text-2xl xl:text-3xl">Constructor - {template.name}</h1>
                     <p className="text-muted-foreground">
                         {template.width_mm}mm x {template.height_mm}mm ({template.orientation})
                         {isGenericDatasets && (
