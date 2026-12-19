@@ -81,9 +81,9 @@ export default async function Home() {
     <div className="flex flex-col gap-8 text-foreground pb-10">
       
       {/* Header & Primary Actions */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 bg-white p-8 rounded-2xl border border-slate-200 shadow-soft">
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5 bg-white p-5 sm:p-8 rounded-2xl border border-slate-200 shadow-soft">
         <div>
-          <h1 className="text-4xl font-extrabold tracking-tight text-slate-900 font-sans">Panel principal</h1>
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 font-sans">Panel principal</h1>
           <p className="text-slate-500 mt-2 text-lg max-w-lg leading-relaxed font-sans">
             Tu espacio de trabajo central para la gestion tecnica y automatizacion de documentacion.
           </p>
@@ -105,9 +105,9 @@ export default async function Home() {
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card className="shadow-soft border-slate-200/60 rounded-xl overflow-hidden group hover:shadow-premium transition-all duration-300">
-          <CardContent className="p-6">
+          <CardContent className="p-4 sm:p-6">
             <div className="flex items-center justify-between space-y-0 pb-2">
               <p className="text-[10px] font-bold text-slate-500 tracking-wider uppercase">Productos Totales</p>
               <div className="p-1.5 bg-slate-100 rounded-md group-hover:bg-indigo-50 transition-colors">
@@ -122,7 +122,7 @@ export default async function Home() {
         {canAccessPending ? (
           <Link href="/pending" aria-label="Abrir pendientes" className="group outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 rounded-xl">
             <Card className="h-full shadow-soft border-slate-200/60 rounded-xl overflow-hidden group-hover:shadow-premium transition-all duration-300">
-              <CardContent className="p-6">
+              <CardContent className="p-4 sm:p-6">
                 <div className="flex items-center justify-between space-y-0 pb-2">
                   <p className="text-[10px] font-bold text-slate-500 tracking-wider uppercase">Pendientes</p>
                   <div className="p-1.5 bg-amber-50 rounded-md"><AlertTriangle className="h-4 w-4 text-amber-600" /></div>
@@ -135,7 +135,7 @@ export default async function Home() {
           </Link>
         ) : (
           <Card className="shadow-soft border-slate-200/60 rounded-xl overflow-hidden group hover:shadow-premium transition-all duration-300">
-            <CardContent className="p-6">
+            <CardContent className="p-4 sm:p-6">
               <div className="flex items-center justify-between space-y-0 pb-2">
                 <p className="text-[10px] font-bold text-slate-500 tracking-wider uppercase">Pendientes</p>
                 <div className="p-1.5 bg-amber-50 rounded-md"><AlertTriangle className="h-4 w-4 text-amber-600" /></div>
@@ -148,7 +148,7 @@ export default async function Home() {
         )}
 
         <Card className="shadow-soft border-slate-200/60 rounded-xl overflow-hidden group hover:shadow-premium transition-all duration-300">
-          <CardContent className="p-6">
+          <CardContent className="p-4 sm:p-6">
             <div className="flex items-center justify-between space-y-0 pb-2">
               <p className="text-[10px] font-bold text-slate-500 tracking-wider uppercase">Plantillas Activas</p>
               <div className="p-1.5 bg-emerald-50 rounded-md">
@@ -161,7 +161,7 @@ export default async function Home() {
         </Card>
 
         <Card className="shadow-soft border-slate-200/60 rounded-xl overflow-hidden group hover:shadow-premium transition-all duration-300">
-          <CardContent className="p-6">
+          <CardContent className="p-4 sm:p-6">
             <div className="flex items-center justify-between space-y-0 pb-2">
               <p className="text-[10px] font-bold text-slate-500 tracking-wider uppercase">Impresiones</p>
               <div className="p-1.5 bg-purple-50 rounded-md">

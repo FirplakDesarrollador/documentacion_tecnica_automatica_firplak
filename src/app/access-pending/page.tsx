@@ -35,7 +35,7 @@ export default async function AccessPendingPage() {
                         </div>
                         <div>
                             <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-700">Acceso restringido</p>
-                            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Tu cuenta aun no tiene modulos habilitados</h1>
+                            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Tu cuenta aun no tiene modulos habilitados</h1>
                         </div>
                     </div>
 
