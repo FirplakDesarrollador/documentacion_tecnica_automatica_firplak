@@ -102,7 +102,7 @@ function EstimationReviewCard({ estimation, onSaved }: EstimationReviewCardProps
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Propuesta</dt>
             <dd className="mt-1 font-medium text-slate-800">{estimation.sapPrefix}-{estimation.proposedReferenceCode ?? 'sin consecutivo'}</dd>
@@ -121,7 +121,7 @@ function EstimationReviewCard({ estimation, onSaved }: EstimationReviewCardProps
           </div>
         </dl>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
           <div className="space-y-2">
             <Label htmlFor={statusId}>Estado de revisión</Label>
             <select

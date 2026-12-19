@@ -174,7 +174,7 @@ function DetailPanel({
 
       <div className="p-4 sm:p-6">
         {activeTab === 'general' ? (
-          <dl className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             <DetailField label="Estado" value={statusLabel(mode, rawStatus)} />
             {isProduction ? <>
               <DetailField label="Artículo fabricado" value={itemCode} />
@@ -219,7 +219,7 @@ function DetailPanel({
         ) : null}
 
         {activeTab === 'links' ? (
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {isProduction && itemCode ? <button type="button" onClick={() => onOpenItem(itemCode)} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-left hover:border-indigo-300 hover:bg-indigo-50"><span><span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Artículo fabricado</span><span className="mt-1 block font-mono text-sm font-semibold text-slate-900">{itemCode}</span><span className="mt-1 block text-sm text-slate-600">{firstStringValue(order, ['ItemName', 'ItemDescription', 'ProductDescription']) || 'Sin descripción'}</span></span><ExternalLink className="size-4 text-indigo-600" /></button> : null}
             {isProduction && (originEntry !== null || originNumber !== null || originType) ? hasSalesOrderOrigin ? <button type="button" onClick={() => onOpenSalesOrder(originEntry)} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-left hover:border-indigo-300 hover:bg-indigo-50"><span><span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Orden de venta asociada</span><span className="mt-1 block text-sm font-semibold text-slate-900">OV N.º {originNumber ?? '—'} · ID {originEntry}</span></span><ExternalLink className="size-4 text-indigo-600" /></button> : <div className="rounded-lg border border-slate-200 p-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Documento de origen SAP</p><p className="mt-1 text-sm font-medium text-slate-800">{originType || 'Documento relacionado'}{originNumber !== null ? ` · N.º ${originNumber}` : ''}{originEntry !== null ? ` · ID ${originEntry}` : ''}</p></div> : null}
             {!isProduction ? <p className="rounded-lg border border-slate-200 p-3 text-sm text-slate-500">Selecciona un artículo de las líneas para abrir sus datos maestros y LdM.</p> : null}
@@ -352,7 +352,7 @@ export function OrderConsultaPanel({ mode, onOpenItem }: { mode: OrderMode; onOp
   return (
     <>
       <form onSubmit={submit} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 xl:grid-cols-4">
           <label className="grid gap-1.5"><span className="text-sm font-semibold text-slate-800">N.º {isProduction ? 'OF' : 'OV'}</span><input value={number} onChange={event => setNumber(event.target.value)} inputMode="numeric" className="h-10 rounded-md border border-slate-300 px-3 font-mono text-sm" /></label>
           <label className="grid gap-1.5"><span className="text-sm font-semibold text-slate-800">{firstLabel}</span><input value={firstCriterion} onChange={event => setFirstCriterion(event.target.value.toUpperCase())} className="h-10 rounded-md border border-slate-300 px-3 text-sm" /></label>
           <label className="grid gap-1.5"><span className="text-sm font-semibold text-slate-800">{secondLabel}</span><input value={secondCriterion} onChange={event => setSecondCriterion(event.target.value)} className="h-10 rounded-md border border-slate-300 px-3 text-sm" /></label>
@@ -373,7 +373,7 @@ export function OrderConsultaPanel({ mode, onOpenItem }: { mode: OrderMode; onOp
         const description = isProduction ? `${productionRow.itemNo ?? '—'} · ${productionRow.itemName ?? 'Sin descripción'}` : `${salesRow.cardCode ?? '—'} · ${salesRow.cardName ?? 'Sin cliente'}`
         const state = isProduction ? productionRow.status : salesRow.status
         const due = isProduction ? productionRow.dueDate : salesRow.docDueDate
-        return <button key={key ?? title} type="button" onClick={() => void loadDetail(row)} disabled={loading || key === null} className="grid w-full gap-1 px-4 py-3 text-left hover:bg-indigo-50 disabled:opacity-60 sm:grid-cols-[180px_minmax(0,1fr)_160px_120px] sm:gap-4 sm:px-6"><span className="font-mono text-sm font-semibold text-slate-900">{title}</span><span className="truncate text-sm text-slate-700">{description}</span><span className="text-sm text-slate-600">{statusLabel(mode, state)}</span><span className="text-sm text-slate-500">Vence: {formatDate(due)}</span></button>
+        return <button key={key ?? title} type="button" onClick={() => void loadDetail(row)} disabled={loading || key === null} className="grid grid-cols-1 w-full gap-1 px-4 py-3 text-left hover:bg-indigo-50 disabled:opacity-60 sm:grid-cols-[180px_minmax(0,1fr)_160px_120px] sm:gap-4 sm:px-6"><span className="font-mono text-sm font-semibold text-slate-900">{title}</span><span className="truncate text-sm text-slate-700">{description}</span><span className="text-sm text-slate-600">{statusLabel(mode, state)}</span><span className="text-sm text-slate-500">Vence: {formatDate(due)}</span></button>
       })}</div>}{hasMore ? <div className="flex justify-center border-t border-slate-200 bg-slate-50 p-3"><button type="button" onClick={() => void search(true)} disabled={loading} className="inline-flex h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">{loading ? <Loader2 className="size-4 animate-spin" /> : null} Cargar 20 resultados más</button></div> : null}</section> : null}
     </>
   )

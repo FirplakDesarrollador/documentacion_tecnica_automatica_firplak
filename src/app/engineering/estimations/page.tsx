@@ -11,7 +11,7 @@ export default async function EngineeringEstimationsPage() {
   const estimations = await listEngineeringEstimationReviewsAction()
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
+    <main className="bg-slate-50 lg:p-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-6">
         <header className="space-y-2">
           <BackLink href="/engineering" label="Volver a Ingeniería" />
