@@ -97,9 +97,9 @@ export function ValidationWarnings({ warnings, compact = false }: ValidationWarn
 
     return (
         <div className="rounded-xl border border-amber-200 bg-amber-50/60 overflow-hidden">
-            <div className="flex items-center gap-3 px-4 py-3 border-b border-amber-200 bg-amber-50">
+            <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-amber-200 bg-amber-50">
                 <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
-                <div className="flex-1">
+                <div className="min-w-0 flex-1 basis-40">
                     <p className="text-sm font-semibold text-amber-800">
                         Advertencias de exportación
                     </p>
@@ -108,7 +108,7 @@ export function ValidationWarnings({ warnings, compact = false }: ValidationWarn
                         {productosOk > 0 && ` ${productosOk} producto(s) están completos.`}
                     </p>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full font-medium">
+                <div className="flex shrink-0 items-center gap-1.5 text-xs text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full font-medium">
                     <Info className="w-3 h-3" />
                     Exportación bloqueada
                 </div>

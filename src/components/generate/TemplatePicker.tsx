@@ -78,7 +78,7 @@ export function TemplatePicker({ templates, selectedTemplateId, onSelect, update
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="flex items-center gap-2 min-w-[200px] justify-between bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50">
+                <Button variant="outline" className="flex min-w-0 max-w-full shrink items-center gap-2 max-sm:w-full sm:min-w-[200px] justify-between bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50">
                     <div className="flex items-center gap-2 min-w-0">
                         <LayoutTemplate className="w-4 h-4 shrink-0 text-indigo-500" />
                         <span className="truncate text-sm font-medium text-slate-700">

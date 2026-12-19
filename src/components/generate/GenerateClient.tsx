@@ -675,7 +675,7 @@ export function GenerateClient({
                             <span className="text-sm text-slate-500 font-medium px-2 py-1 bg-indigo-50 text-indigo-700 rounded-md ring-1 ring-inset ring-indigo-200">
                                 {isGenericDatasetsTemplate ? 'Plantilla por Dataset' : 'Dataset Externo (No aplica filtros de Familia)'}
                             </span>
-                            <div className="relative flex items-center max-w-[280px] w-full">
+                            <div className="relative flex items-center sm:max-w-[280px] w-full">
                                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                                 <Input
                                     type="text"
@@ -696,14 +696,14 @@ export function GenerateClient({
                         </div>
                     )}
                 </div>
-                <div className="flex items-center gap-3 w-full lg:w-auto mt-3 lg:mt-0">
+                <div className="flex min-w-0 flex-wrap items-center gap-3 w-full max-sm:[&>*]:w-full lg:w-auto">
                     <TemplatePicker
                         templates={templates}
                         selectedTemplateId={selectedTemplateId}
                         onSelect={handleTemplateChange}
                     />
                     {isGenericDatasetsTemplate && (
-                        <div className="min-w-[220px]">
+                        <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px]">
                             <select
                                 value={selectedDatasetId ?? ''}
                                 onChange={(e) => handleDatasetChange(e.target.value)}
@@ -810,11 +810,11 @@ export function GenerateClient({
 
             {/* Paginación */}
             {effectiveHasFilter && totalPages > 1 && (
-                <div className="flex items-center justify-between gap-4 px-1">
+                <div className="flex flex-col items-center justify-between gap-2 px-1 sm:flex-row sm:gap-4">
                     <div className="text-xs text-slate-400">
                         Página {currentPage} de {totalPages}
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                         <button
                             onClick={() => handlePageChange(currentPage - 1)}
                             disabled={currentPage <= 1}
@@ -856,8 +856,8 @@ export function GenerateClient({
 
             {/* Footer sticky con exportación masiva */}
             {selectedIds.length > 0 && (
-                <div className="sticky bottom-4 z-20">
-                    <div className="flex items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl shadow-xl px-5 py-4">
+                <div className="sticky bottom-2 z-20 sm:bottom-4">
+                    <div className="flex flex-col gap-3 bg-white border border-slate-200 rounded-2xl shadow-xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 sm:py-4">
                         <div className="flex items-center gap-3">
                             <div className="w-9 h-9 bg-indigo-600 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0">
                                 {selectedIds.length}
@@ -876,7 +876,7 @@ export function GenerateClient({
                                 )}
                             </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2 max-sm:[&>button]:flex-1">
                             <Button
                                 variant="ghost"
                                 size="sm"
@@ -901,7 +901,7 @@ export function GenerateClient({
 
             {/* Dialog de exportación masiva */}
             <Dialog open={showBulkExport} onOpenChange={setShowBulkExport}>
-                <DialogContent className="max-w-xl rounded-2xl max-h-[90vh] flex flex-col overflow-hidden">
+                <DialogContent className="sm:max-w-xl rounded-2xl max-h-[90dvh] flex flex-col overflow-hidden">
                     <DialogHeader className="shrink-0">
                         <DialogTitle className="flex items-center gap-2 text-lg">
                             <Download className="w-5 h-5 text-indigo-500" />
