@@ -1,3 +1,4 @@
+import { getVisibilityRuleFields } from './visibilityRule'
 import type { NamingVariableField, NamingVariableSource } from '@/lib/engine/namingVariableCatalog'
 import { isPrintRuntimeVariable } from './printRuntimeVariables'
 
@@ -231,6 +232,7 @@ export function extractTemplateScopeBindings(elements: unknown, exportFilenameFo
             }
             if (type === 'text') appendBindings(bindings, extractPlaceholderVariables(element?.content), `${location}: texto`)
             if (type === 'dynamic_image') appendBindings(bindings, extractPlaceholderVariables(element?.caption), `${location}: leyenda`)
+            appendBindings(bindings, getVisibilityRuleFields([element]), `${location}: condición`)
         })
     }
     appendBindings(bindings, extractPlaceholderVariables(exportFilenameFormat), 'Nombre de exportación')

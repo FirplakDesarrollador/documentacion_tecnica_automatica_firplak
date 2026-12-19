@@ -3,6 +3,9 @@
 import { AlertTriangle, CheckCircle2, XCircle, Info } from 'lucide-react'
 import { resolveBarcodeFormat, validateBarcodeValue } from '@/lib/export/barcodeUtils'
 import { isPrintRuntimeVariable } from '@/lib/templates/printRuntimeVariables'
+import { filterVisibleElements, type VisibilityRule } from '@/lib/templates/visibilityRule'
+import { enrichProductDataWithIcons } from '@/lib/engine/productUtils'
+import { getVariableValue } from '@/lib/export/exportUtils'
 
 export interface TemplateValidationIssue {
     field: string
@@ -148,6 +151,7 @@ interface TemplateRequirement {
     dataField?: string
     content?: string
     required?: boolean
+    visibleWhen?: VisibilityRule
 }
 
 export function hasIsometric(product: Record<string, unknown>): boolean {
@@ -156,8 +160,9 @@ export function hasIsometric(product: Record<string, unknown>): boolean {
 
 export function getTemplateValidationIssues(product: Record<string, unknown>, requirements: TemplateRequirement[]): TemplateValidationIssue[] {
     const issues: TemplateValidationIssue[] = []
+    const enrichedProduct = enrichProductDataWithIcons(product, {})
 
-    for (const req of requirements) {
+    for (const req of filterVisibleElements(requirements, field => getVariableValue(enrichedProduct, field))) {
         if (isPrintRuntimeVariable(req.dataField)) continue
 
         if (req.type === 'barcode' && req.dataField) {

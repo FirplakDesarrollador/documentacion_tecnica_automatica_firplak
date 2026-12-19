@@ -1,7 +1,9 @@
-import { hydrateTemplateElements } from '@/lib/export/exportUtils'
+import { enrichProductData } from '@/lib/engine/productUtils'
+import { getVariableValue, hydrateTemplateElements } from '@/lib/export/exportUtils'
 import { resolvePublicDocumentForProduct } from '@/lib/productDocuments'
 import { supabaseServer } from '@/lib/supabase'
 import { usesMissingLabelKitData } from './kitRelation'
+import { filterVisibleElements } from './visibilityRule'
 import {
     attachDocumentQrUrls,
     collectRelatedDocumentQrSlots,
@@ -176,7 +178,9 @@ export async function hydrateCoreTemplateForServerRender(input: ServerTemplateRe
     if (templateElements.length === 0) {
         throw new Error('La plantilla no contiene elementos válidos para renderizar')
     }
-    if (usesMissingLabelKitData(templateElements, input.context)) {
+    const enrichedContext = enrichProductData(input.context)
+    const applicableElements = filterVisibleElements(templateElements, field => getVariableValue(enrichedContext, field))
+    if (usesMissingLabelKitData(applicableElements, input.context)) {
         throw new Error('Esta etiqueta requiere un kit confirmado. Verifica el kit del SKU antes de continuar.')
     }
 

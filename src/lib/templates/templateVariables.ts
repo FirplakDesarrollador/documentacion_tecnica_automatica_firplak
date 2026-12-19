@@ -1,4 +1,5 @@
 import { isPrintRuntimeVariable } from './printRuntimeVariables'
+import { getVisibilityRuleFields } from './visibilityRule'
 
 export type TemplateElementLike = {
     type?: string
@@ -47,6 +48,8 @@ export function extractTemplateVariablesFromElements(elements: unknown): string[
             }
         }
     }
+
+    vars.push(...getVisibilityRuleFields(elements).filter(field => !isPrintRuntimeVariable(field)))
 
     return uniqueStrings(vars)
 }

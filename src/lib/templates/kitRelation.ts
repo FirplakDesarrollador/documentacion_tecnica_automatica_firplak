@@ -22,7 +22,9 @@ export type LabelKitRelation = NonNullable<ReturnType<typeof readKitRelation>>
 const KIT_LABEL_FIELDS = new Set(['sap_kit_code', 'sap_kit_description', 'sap_kit_barcode'])
 
 export function usesMissingLabelKitData(elements: unknown, context: Record<string, unknown>) {
-    return extractTemplateVariablesFromElements(elements)
+    // Una regla "mostrar solo si hay kit" pregunta por el kit, pero no lo exige.
+    const withoutRules = Array.isArray(elements) ? elements.map(element => ({ ...element, visibleWhen: undefined })) : elements
+    return extractTemplateVariablesFromElements(withoutRules)
         .some(key => KIT_LABEL_FIELDS.has(key) && !readText(context[key]))
 }
 

@@ -1,3 +1,4 @@
+import { readVisibilityRule } from '@/lib/templates/visibilityRule'
 import { dbQuery } from '@/lib/supabase'
 import { TemplateElement, type TemplateElementType } from '@/components/templates/TemplateCanvas'
 import { unstable_cache } from 'next/cache'
@@ -135,7 +136,8 @@ function extractRequiredTemplateFields(requiredElements: TemplateElement[]) {
     const requiredDataFields = new Set<string>()
 
     requiredElements.forEach((el) => {
-        if (!el?.required) return
+        // Con condición, depende de cada producto: se revisa al generar o imprimir.
+        if (!el?.required || readVisibilityRule(el)) return
 
         const t = el.type as TemplateElementType
         if ((t === 'dynamic_text' || t === 'barcode' || t === 'dynamic_image') && el.dataField && !isPrintRuntimeVariable(el.dataField)) {
