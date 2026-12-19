@@ -78,7 +78,7 @@ export default function PhysicalWeightCatalogClient({ initialItems }: { initialI
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
       <Card>
         <CardHeader><CardTitle>Factores físicos de componentes</CardTitle><CardDescription>Un factor expresa cuántos kg representa una unidad de medida del componente. Las cotizaciones congelan el factor al calcular.</CardDescription></CardHeader>
         <CardContent className="space-y-3">

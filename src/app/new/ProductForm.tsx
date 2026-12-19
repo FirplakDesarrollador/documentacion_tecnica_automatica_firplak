@@ -1070,7 +1070,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
             <MultiColorCreationModal isOpen={showMultiColorModal} originalProduct={savedProductForColorVariants} availableColors={datalistOptions.colors} onComplete={(products) => { setAllCreatedProducts(products); setShowMultiColorModal(false); setShowExportModal(true); }} onSkip={() => { setAllCreatedProducts(savedProductForColorVariants ? [savedProductForColorVariants] : []); setShowMultiColorModal(false); setShowExportModal(true); }} />
             <PostSaveExportModal isOpen={showExportModal} product={allCreatedProducts.length > 0 ? allCreatedProducts : savedProduct} onClose={() => router.push(backHref || '/')} />
             {dupeAlertModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
                     <Card className="max-w-md w-full shadow-2xl animate-in fade-in zoom-in-95 duration-200">
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2 text-rose-600 font-bold uppercase">
@@ -1130,7 +1130,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                     </Link>
                 )}
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-slate-900 font-outfit uppercase leading-tight">
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 font-outfit uppercase leading-tight">
                         {isEdit ? 'Editar Producto' : 'Nuevo Producto'}
                     </h1>
                     <p className="text-slate-500 mt-1">
@@ -1494,7 +1494,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                     toast.error("Error al aplicar familia: " + (error instanceof Error ? error.message : String(error)))
                                                 }
                                             }}
-                                            className={`${familySaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'} text-white font-bold px-8 shadow-md transition-all h-12 rounded-xl`}
+                                            className={`${familySaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'} max-w-full text-white font-bold px-4 sm:px-8 shadow-md transition-all h-12 rounded-xl`}
                                         >
                                             {familySaved ? 'SOBREESCRIBIR DATOS, APLICAR Y CONTINUAR' : 'APLICAR DATOS AL PRODUCTO Y CONTINUAR'}
                                         </Button>
@@ -1545,7 +1545,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                 setColorSaved(true)
                                                 toast.success("Color aplicado al producto.")
                                             }}
-                                            className={`${colorSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white font-bold px-8 shadow-md transition-all h-12 rounded-xl`}
+                                            className={`${colorSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-indigo-600 hover:bg-indigo-700'} max-w-full text-white font-bold px-4 sm:px-8 shadow-md transition-all h-12 rounded-xl`}
                                         >
                                             {colorSaved ? 'ACTUALIZAR Y CONTINUAR' : 'APLICAR COLOR Y CONTINUAR'}
                                         </Button>
@@ -1631,10 +1631,10 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                 </div>
 
                                 <div className="border rounded-xl p-4 bg-white/40 border-slate-200 space-y-4">
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
                                         <Label className="text-xs font-extrabold text-indigo-800 uppercase tracking-wider">{'Reglas de Automatización (Override por Versión)'}</Label>
                                         <select
-                                            className="text-xs h-8 px-2 border border-indigo-200 rounded-md bg-white text-indigo-700 font-medium"
+                                            className="max-w-full text-xs h-8 px-2 border border-indigo-200 rounded-md bg-white text-indigo-700 font-medium"
                                             value=""
                                             disabled={readOnly || versionSaved}
                                             onChange={(e) => {
@@ -1674,11 +1674,11 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                             const field = OVERRIDE_FIELDS.find(f => f.key === key)
                                             if (!field) return null
                                             return (
-                                                <div key={key} className="flex items-center gap-3 animate-in fade-in slide-in-from-left-2 duration-200">
-                                                    <Label className="text-xs font-bold text-slate-600 w-40 shrink-0">{field.label}</Label>
+                                                <div key={key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 animate-in fade-in slide-in-from-left-2 duration-200 sm:flex-nowrap">
+                                                    <Label className="text-xs font-bold text-slate-600 w-full shrink-0 sm:w-40">{field.label}</Label>
                                                     {field.type === 'select' && field.options ? (
                                                         <select
-                                                            className="flex-1 h-9 px-2 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                            className="min-w-0 flex-1 h-9 px-2 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
                                                             value={String(value)}
                                                             disabled={readOnly || versionSaved}
                                                             onChange={(e) => setVersionData(p => ({
@@ -1693,7 +1693,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                     ) : (
                                                         <input
                                                             type={field.type}
-                                                            className="flex-1 h-9 px-3 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                            className="min-w-0 flex-1 h-9 px-3 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
                                                             value={String(value)}
                                                             disabled={readOnly || versionSaved}
                                                             onChange={(e) => setVersionData(p => ({
@@ -1741,7 +1741,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                 setVersionSaved(true)
                                                 toast.success("Versi\u00f3n registrada. Se guardar\u00e1 definitivamente al crear el producto.")
                                             }}
-                                            className={`${versionSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'} text-white font-bold px-8 shadow-md transition-all h-12 rounded-xl`}
+                                            className={`${versionSaved ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'} max-w-full text-white font-bold px-4 sm:px-8 shadow-md transition-all h-12 rounded-xl`}
                                         >
                                             {versionSaved ? 'ACTUALIZAR Y CONTINUAR' : 'APLICAR VERSI\u00d3N Y CONTINUAR'}
                                         </Button>
@@ -1798,7 +1798,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                             <Label className="text-xs font-bold text-slate-500 uppercase">Material / RH</Label>
                                             {renderFormField('rh', datalistOptions.rh || [], 'MATERIAL / RH')}
                                         </div></>}
-                                        <div className="grid gap-x-4 gap-y-3 md:col-span-2 md:grid-cols-2 lg:col-span-3">
+                                        <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:col-span-2 md:grid-cols-2 lg:col-span-3">
                                             {!isMarble && <div className="grid gap-1.5">
                                                 <Label className="text-xs font-bold text-slate-500 uppercase">Accesorios / Rieles</Label>
                                                 {renderFormField('accessory_text', datalistOptions.accessoryTexts || [], 'ACCESORIO/RIEL')}
@@ -1956,10 +1956,10 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                             {/* Isometric Action Group */}
                                             <div className="w-full lg:w-auto">
                                                  {formData.ref_code && !readOnly && (
-                                                      <div className="flex flex-col sm:flex-row items-center gap-2">
+                                                      <div className="flex flex-col flex-wrap sm:flex-row items-center gap-2">
                                                          {formData.isometric_path && (
                                                              <div className={cn(
-                                                                 "flex items-center gap-2 p-2 px-4 rounded-xl border shadow-sm whitespace-nowrap",
+                                                                 "flex items-center gap-2 p-2 px-4 rounded-xl border shadow-sm sm:whitespace-nowrap",
                                                                  formData.isometric_from_different_version 
                                                                      ? "bg-amber-50 text-amber-700 border-amber-200 animate-pulse-slow" 
                                                                      : "bg-emerald-50 text-emerald-700 border-emerald-200"
@@ -1990,7 +1990,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                                               }}
                                                              trigger={
                                                                  <Button variant="outline" className={cn(
-                                                                     "w-full lg:w-auto gap-2 h-10 shadow-sm border-2",
+                                                                     "w-full sm:w-auto gap-2 h-10 shadow-sm border-2",
                                                                      !formData.isometric_path ? "border-amber-400 text-amber-700 hover:bg-amber-50" : "border-slate-200 text-slate-600 hover:bg-slate-50"
                                                                  )}>
                                                                      {formData.isometric_path ? <ImageIcon className="w-4 h-4" /> : <Box className="w-4 h-4" />}
@@ -2015,7 +2015,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                             {isAnalyzed && (missingGlossaryTerms.length > 0 || resolvedTypeMissing) && (
                                 <Card className="border-blue-200 border-2 bg-blue-50 shadow-lg animate-in fade-in slide-in-from-right-4 duration-300">
                                     <CardHeader className="pb-3 border-b border-blue-100">
-                                        <div className="flex items-center justify-between">
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
                                             <CardTitle className="text-xl font-bold text-blue-900 flex items-center gap-2">
                                                 <Sparkles className="w-5 h-5 text-blue-600"/>
                                                 Aprendizaje de Glosario Técnico
@@ -2175,7 +2175,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                 </CardContent>
                             </Card>
 
-                            <div className="flex gap-2 justify-end mt-2">
+                            <div className="flex flex-wrap gap-2 justify-end mt-2">
                                 <Link href="/">
                                     <Button variant="outline" type="button" className="h-11 px-8">Cancelar</Button>
                                 </Link>
@@ -2183,7 +2183,7 @@ export function ProductForm({ initialData, backHref, readOnly = false }: Product
                                     onClick={handleSaveClick} 
                                     disabled={readOnly || isEdit || saving}
                                     className={cn(
-                                        "h-11 px-10 font-bold shadow-lg gap-2 text-white",
+                                        "h-11 px-6 sm:px-10 font-bold shadow-lg gap-2 text-white",
                                         (readOnly || isEdit) ? "bg-slate-300 cursor-not-allowed shadow-none" : 'bg-slate-900 hover:bg-slate-800'
                                     )}
                                 >

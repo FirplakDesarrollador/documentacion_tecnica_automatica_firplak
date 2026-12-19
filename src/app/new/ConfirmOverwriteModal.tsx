@@ -80,7 +80,7 @@ export function ConfirmOverwriteModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col border-2 border-red-500 shadow-[0_0_20px_rgba(239,68,68,0.3)] overflow-hidden">
+      <DialogContent className="sm:max-w-4xl max-h-[90dvh] flex flex-col border-2 border-red-500 shadow-[0_0_20px_rgba(239,68,68,0.3)] overflow-hidden">
         <DialogHeader className="shrink-0">
           <DialogTitle className="text-3xl font-black text-red-600 flex items-center gap-3 animate-bounce">
             <Skull className="w-8 h-8" />

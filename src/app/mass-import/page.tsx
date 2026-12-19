@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 export default function MassImportPage() {
     return (
-        <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full py-8">
+        <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full py-2 lg:py-8">
             <div>
                 <Link
                     href="/"
@@ -14,7 +14,7 @@ export default function MassImportPage() {
                 >
                     Volver a Inicio
                 </Link>
-                <h1 className="text-3xl font-bold text-slate-900 flex items-center gap-3">
+                <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 flex items-center gap-3">
                     <Upload className="w-8 h-8 text-indigo-600" />
                     Carga Masiva de Productos
                 </h1>
