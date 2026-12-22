@@ -67,7 +67,7 @@ export default async function AssetsPage({
         <div className="flex flex-col gap-8">
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-slate-900">Recursos multimedia</h1>
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Recursos multimedia</h1>
                     <p className="text-slate-500 mt-2 text-sm max-w-2xl font-medium">
                         Biblioteca centralizada de logos, iconos, isométricos, vistas y otros necesarios para la generación de la documentación automática.
                     </p>

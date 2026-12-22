@@ -163,7 +163,7 @@ export function TranslationConflictScanner({ candidateCount, categories }: Trans
       </div>
 
       <Dialog open={scannerModalOpen} onOpenChange={setScannerModalOpen}>
-        <DialogContent className="max-h-[80vh] max-w-4xl flex flex-col">
+        <DialogContent className="max-h-[80dvh] sm:max-w-4xl flex flex-col">
           <DialogHeader>
             <DialogTitle>Conflictos de traduccion encontrados</DialogTitle>
             <DialogDescription>

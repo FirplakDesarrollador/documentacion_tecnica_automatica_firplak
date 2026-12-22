@@ -232,7 +232,7 @@ export function TemplatePrintSettingsDialog(props: TemplatePrintSettingsDialogPr
                     <Printer className="h-4 w-4" />
                 </Button>
             } />
-            <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-2xl max-h-[85dvh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Impresión en producción</DialogTitle>
                     <DialogDescription>

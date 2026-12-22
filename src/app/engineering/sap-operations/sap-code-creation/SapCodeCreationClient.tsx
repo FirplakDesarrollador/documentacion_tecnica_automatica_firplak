@@ -357,7 +357,7 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-6">
+    <main className="bg-slate-50 text-slate-900 lg:p-6">
       <div className="mx-auto flex max-w-7xl flex-col gap-5">
         <div>
           <Link href="/engineering" className="text-sm font-semibold text-indigo-600 hover:text-indigo-800">← Ingeniería</Link>
@@ -370,7 +370,7 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
             <h2 className="font-semibold text-slate-900">Crear variante SAP</h2>
             <p className="mt-1 text-sm text-slate-500">La creación usa la referencia, versión y BOM V2 del aplicativo; las acciones administrativas usan el artículo real de SAP.</p>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="text-sm font-medium text-slate-700">Referencia
               <select value={referenceId} onChange={event => handleReferenceChange(event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 p-2">
                 <option value="">Selecciona una referencia</option>
@@ -428,13 +428,13 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
             <h2 className="font-semibold text-slate-900">Buscar artículo en SAP</h2>
             <p className="mt-1 text-sm text-slate-500">Consulta en tiempo real por código, descripción y color. Los resultados incluyen cualquier tipo de artículo SAP.</p>
           </div>
-          <form onSubmit={handleSearchSubmit} className="grid gap-3 lg:grid-cols-[1fr_1.3fr_220px_auto] lg:items-end">
+          <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_220px_auto]">
             <label className="text-sm font-medium text-slate-700">Número de artículo<input value={searchCode} onChange={event => setSearchCode(event.target.value.toUpperCase())} className="mt-1 h-10 w-full rounded-md border border-slate-300 px-3 font-mono text-sm" placeholder="VBAN12-0012-000-0458" /></label>
             <label className="text-sm font-medium text-slate-700">Descripción<input value={searchDescription} onChange={event => setSearchDescription(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-slate-300 px-3 text-sm" placeholder="Descripción del artículo" /></label>
             <label className="text-sm font-medium text-slate-700">Color<select value={searchColor} onChange={event => setSearchColor(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-slate-300 px-3 text-sm"><option value="">Todos los colores</option>{colors.map(color => <option key={color.code} value={color.code}>{color.code} · {color.name}</option>)}</select></label>
             <button type="submit" disabled={searchLoading} className="h-10 rounded-md bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50">{searchLoading ? 'Buscando…' : 'Buscar en SAP'}</button>
           </form>
-          {hasSearched && !selectedResult ? <div className="mt-4 overflow-hidden rounded-lg border border-slate-200"><div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold">Resultados SAP · {searchResults.length}</div>{searchResults.length === 0 ? <p className="p-4 text-sm text-slate-500">SAP no devolvió artículos.</p> : searchResults.map(result => <button key={result.itemCode} type="button" onClick={() => void inspectItem(result.itemCode)} className="grid w-full gap-1 border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-indigo-50 sm:grid-cols-[260px_1fr]"><span className="font-mono text-sm font-semibold">{result.itemCode}</span><span className="text-sm text-slate-600">{result.itemName || 'Sin descripción en SAP'}</span></button>)}{searchHasMore ? <button type="button" onClick={() => void searchItems(true)} disabled={searchLoading} className="w-full border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-indigo-700 disabled:opacity-50">Ver más resultados</button> : null}</div> : null}
+          {hasSearched && !selectedResult ? <div className="mt-4 overflow-hidden rounded-lg border border-slate-200"><div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold">Resultados SAP · {searchResults.length}</div>{searchResults.length === 0 ? <p className="p-4 text-sm text-slate-500">SAP no devolvió artículos.</p> : searchResults.map(result => <button key={result.itemCode} type="button" onClick={() => void inspectItem(result.itemCode)} className="grid grid-cols-1 w-full gap-1 border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-indigo-50 sm:grid-cols-[260px_1fr]"><span className="font-mono text-sm font-semibold">{result.itemCode}</span><span className="text-sm text-slate-600">{result.itemName || 'Sin descripción en SAP'}</span></button>)}{searchHasMore ? <button type="button" onClick={() => void searchItems(true)} disabled={searchLoading} className="w-full border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-indigo-700 disabled:opacity-50">Ver más resultados</button> : null}</div> : null}
         </section>
 
         {inspection ? <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -443,13 +443,13 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
             <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusClass(inspection.lifecycle)}`}>{statusLabel(inspection.lifecycle)}</span>
           </div>
           {inspectionLoading ? <p className="mt-4 text-sm text-slate-500">Actualizando lectura SAP…</p> : null}
-          <div className="mt-4 grid gap-3 text-sm md:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 text-sm md:grid-cols-3">
             <div className="rounded-md bg-slate-50 p-3"><span className="text-xs text-slate-500">Valid</span><p className="font-semibold">{itemValue(inspection.item, 'Valid') || 'No informado'}</p></div>
             <div className="rounded-md bg-slate-50 p-3"><span className="text-xs text-slate-500">Frozen</span><p className="font-semibold">{itemValue(inspection.item, 'Frozen') || 'No informado'}</p></div>
             <div className="rounded-md bg-slate-50 p-3"><span className="text-xs text-slate-500">SKU espejo</span><p className="font-semibold">{inspection.supabaseMirror.found ? inspection.supabaseMirror.status || 'sin estado' : 'No existe en Supabase'}</p></div>
           </div>
 
-          <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div className="rounded-lg border border-slate-200 p-4">
               <h3 className="font-semibold">LdM propia</h3>
               {inspection.bom ? <><p className="mt-1 text-sm text-slate-600">{inspection.bom.treeType || 'Tipo no informado'} · {inspection.bom.lineCount} líneas.</p><div className="mt-3 max-h-72 overflow-auto"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-slate-100"><tr><th className="p-2">Componente</th><th className="p-2">Cantidad</th><th className="p-2">Almacén</th></tr></thead><tbody>{inspection.bom.lines.map((line, index) => <tr key={`${line.ItemCode}-${index}`} className="border-t border-slate-100"><td className="p-2 font-mono">{line.ItemCode}</td><td className="p-2">{line.Quantity}</td><td className="p-2">{line.Warehouse || '—'}</td></tr>)}</tbody></table></div></> : <p className="mt-1 text-sm text-slate-500">No tiene LdM propia en SAP.</p>}

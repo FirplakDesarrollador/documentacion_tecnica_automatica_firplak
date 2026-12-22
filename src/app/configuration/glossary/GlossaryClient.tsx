@@ -184,8 +184,8 @@ export default function GlossaryClient({ initialData, initialCategories }: Gloss
     }
 
     return (
-        <div className="flex flex-col gap-6 p-2">
-            <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col gap-6 lg:p-2">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
                     <Link
                         href="/configuration"
@@ -193,14 +193,14 @@ export default function GlossaryClient({ initialData, initialCategories }: Gloss
                     >
                         <ChevronLeft className="w-4 h-4" /> Volver a Configuración
                     </Link>
-                    <h1 className="text-3xl font-bold text-slate-900">
+                    <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
                         Glosario Técnico
                     </h1>
                     <p className="text-slate-500 mt-1">
                         Define traducciones precisas para términos específicos de Firplak.
                     </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2 sm:shrink-0 sm:justify-end">
                     <Button onClick={handleScanMissingTerms} disabled={isScanning} variant="outline" className="text-amber-700 border-amber-200 bg-amber-50 hover:bg-amber-100 shadow-sm">
                         {isScanning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ScanSearch className="mr-2 h-4 w-4" />}
                         Escanear Conflictos
@@ -229,7 +229,7 @@ export default function GlossaryClient({ initialData, initialCategories }: Gloss
                             <TableHead className="font-bold uppercase text-[10px]">Término (ES)</TableHead>
                             <TableHead className="font-bold uppercase text-[10px]">Traducción (EN)</TableHead>
                             <TableHead className="font-bold uppercase text-[10px]">Categoría</TableHead>
-                            <TableHead className="text-right font-bold uppercase text-[10px]">Acciones</TableHead>
+                            <TableHead className="sticky right-0 z-[1] bg-slate-50 md:static md:bg-transparent text-right font-bold uppercase text-[10px]">Acciones</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -249,7 +249,7 @@ export default function GlossaryClient({ initialData, initialCategories }: Gloss
                                             {item.category || 'GENERAL'}
                                         </Badge>
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="sticky right-0 z-[1] bg-white shadow-[-8px_0_8px_-8px_rgba(37,65,83,0.18)] md:static md:bg-transparent md:shadow-none text-right">
                                         <div className="flex justify-end gap-1">
                                             <Button 
                                                 variant="ghost" 
@@ -366,7 +366,7 @@ export default function GlossaryClient({ initialData, initialCategories }: Gloss
             </Dialog>
 
             <Dialog open={scannerModalOpen} onOpenChange={setScannerModalOpen}>
-                <DialogContent className="max-w-4xl max-h-[80vh] flex flex-col">
+                <DialogContent className="sm:max-w-4xl max-h-[80dvh] flex flex-col">
                     <DialogHeader>
                         <DialogTitle>Conflictos de Traducción Encontrados</DialogTitle>
                         <DialogDescription>

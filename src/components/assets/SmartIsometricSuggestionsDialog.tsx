@@ -119,7 +119,7 @@ export function SmartIsometricSuggestionsDialog() {
                 <Lightbulb className="h-4 w-4" />
                 Sugerencias Inteligentes
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[50vw] w-full p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <DialogContent className="sm:max-w-[90vw] lg:max-w-[75vw] xl:max-w-[50vw] p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90dvh]">
                 <DialogHeader className="p-6 pb-2 shrink-0">
                     <DialogTitle className="text-xl font-bold text-slate-900 flex items-center gap-2">
                         <Lightbulb className="h-5 w-5 text-amber-500" />
@@ -130,7 +130,7 @@ export function SmartIsometricSuggestionsDialog() {
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex-1 overflow-y-auto p-0 border-y border-slate-100 min-h-[500px]">
+                <div className="flex-1 overflow-y-auto p-0 border-y border-slate-100 min-h-0 sm:min-h-[min(500px,50dvh)]">
                     {loading ? (
                         <div className="h-64 flex flex-col items-center justify-center gap-3 text-slate-400">
                             <Loader2 className="h-8 w-8 animate-spin" />
@@ -145,7 +145,7 @@ export function SmartIsometricSuggestionsDialog() {
                             </div>
                         </div>
                     ) : (
-                        <Table className="table-fixed w-full border-collapse">
+                        <Table className="table-fixed w-full min-w-[36rem] border-collapse">
                             <TableHeader className="bg-slate-50/50 sticky top-0 z-10 shadow-sm">
                                 <TableRow className="hover:bg-transparent">
                                     <TableHead className="w-[60px] text-center py-4">
@@ -258,8 +258,8 @@ export function SmartIsometricSuggestionsDialog() {
                     )}
                 </div>
 
-                <DialogFooter className="p-6 bg-white border-t border-slate-100 shrink-0">
-                    <div className="flex items-center justify-between w-full">
+                <DialogFooter className="mx-0 mb-0 p-4 sm:p-6 bg-white border-t border-slate-100 shrink-0">
+                    <div className="flex flex-wrap items-center justify-between gap-3 w-full">
                         <div className="flex items-center gap-4">
                             {selectedIds.size > 0 && (
                                 <div className="flex flex-col">
@@ -272,7 +272,7 @@ export function SmartIsometricSuggestionsDialog() {
                                 Verifica que las descripciones coincidan antes de confirmar la asociación masiva.
                             </p>
                         </div>
-                        <div className="flex gap-4">
+                        <div className="flex flex-wrap gap-2 sm:gap-4">
                             <Button 
                                 variant="ghost" 
                                 onClick={() => setOpen(false)} 
@@ -284,7 +284,7 @@ export function SmartIsometricSuggestionsDialog() {
                             <Button 
                                 onClick={handleApply} 
                                 disabled={selectedIds.size === 0 || submitting}
-                                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-10 h-12 shadow-xl shadow-indigo-200 transition-all active:scale-95 text-base"
+                                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 sm:px-10 h-12 shadow-xl shadow-indigo-200 transition-all active:scale-95 text-base"
                             >
                                 {submitting ? (
                                     <Loader2 className="h-5 w-5 animate-spin mr-3" />

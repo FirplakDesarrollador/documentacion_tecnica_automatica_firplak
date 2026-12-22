@@ -28,7 +28,7 @@ export default async function NomenclatureConfigurationPage() {
     const config = await getNomenclatureConfigAction()
 
     return (
-        <div className="container mx-auto py-6 space-y-6">
+        <div className="container mx-auto py-2 space-y-6 lg:py-6">
             <div className="flex items-center gap-3">
                 <Link href="/configuration">
                     <Button variant="ghost" size="icon" className="rounded-xl">
@@ -36,7 +36,7 @@ export default async function NomenclatureConfigurationPage() {
                     </Button>
                 </Link>
                 <div>
-                    <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Nomenclatura</h1>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">Nomenclatura</h1>
                     <p className="text-sm text-slate-500">
                         Prefijos publicos, abreviaturas maestras y bases reutilizables para slugs/documentos.
                     </p>

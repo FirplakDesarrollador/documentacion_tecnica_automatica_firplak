@@ -14,6 +14,7 @@ import { hydrateTemplateElements, hydrateText } from '@/lib/export/exportUtils'
 import { enrichProductDataWithIcons } from '@/lib/engine/productUtils'
 import { PIXELS_PER_MM } from '@/lib/constants'
 import DocumentRenderSurface from '@/components/export/DocumentRenderSurface'
+import { MinimumFontNotice } from '@/components/templates/editor/MinimumFontNotice'
 import { resolveZoneHomeEnAction } from '@/app/configuration/glossary/actions'
 import { attachDocumentQrUrls, collectRelatedDocumentQrSlots } from '@/lib/templates/documentQrFields'
 import {
@@ -427,8 +428,8 @@ export function PreviewClient({ product: rawProduct, templates, initialTemplateI
     }
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 flex flex-col gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div className="min-w-0 xl:col-span-2 flex flex-col gap-4">
                 <div className="flex items-center gap-3 flex-wrap">
                     <span className="text-sm text-slate-500 font-medium">Plantilla:</span>
                     <TemplatePicker
@@ -443,10 +444,12 @@ export function PreviewClient({ product: rawProduct, templates, initialTemplateI
                     )}
                 </div>
 
+                <MinimumFontNotice />
+
                 {selectedTemplate ? (
                     <div
                         ref={containerRef}
-                        className="bg-slate-100 border border-slate-200 rounded-xl flex items-start justify-center p-4 min-h-[420px] overflow-auto"
+                        className="bg-slate-100 border border-slate-200 rounded-xl flex items-start justify-center p-3 min-h-[240px] sm:p-4 sm:min-h-[420px] overflow-auto"
                     >
                         <div className="flex flex-col items-center gap-4">
                             {hydratedPreviewItems.map((item, index) => (
@@ -456,30 +459,33 @@ export function PreviewClient({ product: rawProduct, templates, initialTemplateI
                                             {String(item.product.partes_texto)}
                                         </span>
                                     ) : null}
-                                    <div
-                                        id={index === 0 ? 'label-canvas' : `label-canvas-${index + 1}`}
-                                        className="bg-white shadow-xl relative border border-slate-200 shrink-0"
-                                        style={{
-                                            width: canvasW,
-                                            height: canvasH,
-                                            transform: `scale(${scale})`,
-                                            transformOrigin: 'center top',
-                                            transition: 'transform 0.2s ease-out',
-                                        }}
-                                    >
-                                        <DocumentRenderSurface
-                                            elements={item.elements}
-                                            width={canvasW}
-                                            height={canvasH}
-                                            templateFontFamily={selectedTemplate.template_font_family}
-                                        />
+                                    <div style={{ width: canvasW * scale, height: canvasH * scale }}>
+                                        <div
+                                            id={index === 0 ? 'label-canvas' : `label-canvas-${index + 1}`}
+                                            translate="no"
+                                            className="notranslate bg-white shadow-xl relative border border-slate-200 shrink-0"
+                                            style={{
+                                                width: canvasW,
+                                                height: canvasH,
+                                                transform: `scale(${scale})`,
+                                                transformOrigin: 'top left',
+                                                transition: 'transform 0.2s ease-out',
+                                            }}
+                                        >
+                                            <DocumentRenderSurface
+                                                elements={item.elements}
+                                                width={canvasW}
+                                                height={canvasH}
+                                                templateFontFamily={selectedTemplate.template_font_family}
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             ))}
                         </div>
                     </div>
                 ) : (
-                    <div className="bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center p-6 min-h-[420px]">
+                    <div className="bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center p-4 min-h-[240px] sm:p-6 sm:min-h-[420px]">
                         <div className="text-center text-slate-400">
                             <LayoutTemplate className="w-10 h-10 mx-auto mb-2 opacity-40" />
                             <p className="text-sm">No hay plantillas activas disponibles.</p>

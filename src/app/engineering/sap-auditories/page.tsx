@@ -6,7 +6,7 @@ export default async function SapAuditoriesPage() {
   await requirePagePermission('module:engineering:sap-auditories')
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
+    <main className="bg-slate-50 lg:p-6">
       <div className="mx-auto max-w-7xl">
         <div className="mb-4">
           <BackLink href="/engineering" label="Volver a Ingeniería" />

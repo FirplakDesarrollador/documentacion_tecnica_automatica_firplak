@@ -86,7 +86,7 @@ export default function LoginPage() {
                     <div className="mb-6 rounded-2xl bg-primary p-4 text-white shadow-premium ring-1 ring-primary/15">
                         <Package className="h-10 w-10" />
                     </div>
-                    <h1 className="mb-2 text-center text-3xl font-bold tracking-tight text-primary">
+                    <h1 className="mb-2 text-center text-2xl sm:text-3xl font-bold tracking-tight text-primary">
                         Ingreso al aplicativo
                     </h1>
                     <p className="max-w-[280px] text-center text-sm text-slate-600">

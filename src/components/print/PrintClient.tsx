@@ -1442,7 +1442,7 @@ export function PrintClient({
                                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                                         URL del agente
                                     </label>
-                                    <div className="flex gap-2">
+                                    <div className="flex flex-wrap gap-2">
                                         <Input
                                             value={printerConfig.agentUrl}
                                             readOnly={!canEditAgentUrl}
@@ -1454,7 +1454,7 @@ export function PrintClient({
                                                 ? () => setPrinterConfig(prev => ({ ...prev, agentUrl: normalizeAgentBaseUrl(prev.agentUrl) }))
                                                 : undefined}
                                             placeholder="http://127.0.0.1:3344"
-                                            className="text-sm font-mono flex-1"
+                                            className="min-w-0 flex-1 basis-full font-mono text-sm sm:basis-0"
                                         />
                                         <Button
                                             variant="outline"
@@ -1725,8 +1725,8 @@ export function PrintClient({
 
             {/* Sticky footer with print button */}
             {selectedIds.length > 0 && selectedTemplate && (
-                <div className="sticky bottom-4 z-20">
-                    <div className="flex items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl shadow-xl px-5 py-4">
+                <div className="sticky bottom-2 z-20 sm:bottom-4">
+                    <div className="flex flex-col gap-3 bg-white border border-slate-200 rounded-2xl shadow-xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 sm:py-4">
                         <div className="flex items-center gap-3">
                             <div className="w-9 h-9 bg-indigo-600 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0">
                                 {selectedIds.length}
@@ -1755,7 +1755,7 @@ export function PrintClient({
                                 )}
                             </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2 max-sm:[&>button]:flex-1">
                             <Button
                                 variant="ghost"
                                 size="sm"
@@ -1789,7 +1789,7 @@ export function PrintClient({
                 setShowOfEntryDialog(open)
                 if (!open) setOfEntries({})
             }}>
-                <DialogContent className="max-w-3xl rounded-2xl max-h-[85vh] flex flex-col overflow-hidden">
+                <DialogContent className="sm:max-w-3xl rounded-2xl max-h-[85dvh] flex flex-col overflow-hidden">
                     <DialogHeader className="shrink-0">
                         <DialogTitle className="flex items-center gap-2 text-lg">
                             <FileText className="w-5 h-5 text-indigo-500" />
@@ -1916,7 +1916,7 @@ export function PrintClient({
 
             {/* Print progress dialog */}
             <Dialog open={showPrintDialog} onOpenChange={(open) => { if (!isPrinting) setShowPrintDialog(open) }}>
-                <DialogContent className="max-w-lg rounded-2xl max-h-[80vh] flex flex-col overflow-hidden">
+                <DialogContent className="sm:max-w-lg rounded-2xl max-h-[80dvh] flex flex-col overflow-hidden">
                     <DialogHeader className="shrink-0">
                         <DialogTitle className="flex items-center gap-2 text-lg">
                             <Printer className="w-5 h-5 text-indigo-500" />

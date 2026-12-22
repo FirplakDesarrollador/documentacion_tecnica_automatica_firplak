@@ -43,7 +43,7 @@ export function GenerateFilters({
                 values={familyIds}
                 onChange={handleFamilyChange}
                 placeholder="Familia"
-                className="max-w-[220px]"
+                className="sm:max-w-[220px]"
             />
             <MultiSelectSearchField
                 options={references}
@@ -63,9 +63,9 @@ export function GenerateFilters({
                             ? "Cargando referencias..."
                             : "No se encontraron resultados."
                 }
-                className="max-w-[420px]"
+                className="sm:max-w-[420px]"
             />
-            <div className="relative flex items-center max-w-[280px] w-full">
+            <div className="relative flex items-center sm:max-w-[280px] w-full">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                 <Input
                     type="text"

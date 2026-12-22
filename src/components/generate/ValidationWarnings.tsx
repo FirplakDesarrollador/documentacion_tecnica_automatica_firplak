@@ -3,6 +3,9 @@
 import { AlertTriangle, CheckCircle2, XCircle, Info } from 'lucide-react'
 import { resolveBarcodeFormat, validateBarcodeValue } from '@/lib/export/barcodeUtils'
 import { isPrintRuntimeVariable } from '@/lib/templates/printRuntimeVariables'
+import { filterVisibleElements, type VisibilityRule } from '@/lib/templates/visibilityRule'
+import { enrichProductDataWithIcons } from '@/lib/engine/productUtils'
+import { getVariableValue } from '@/lib/export/exportUtils'
 
 export interface TemplateValidationIssue {
     field: string
@@ -97,9 +100,9 @@ export function ValidationWarnings({ warnings, compact = false }: ValidationWarn
 
     return (
         <div className="rounded-xl border border-amber-200 bg-amber-50/60 overflow-hidden">
-            <div className="flex items-center gap-3 px-4 py-3 border-b border-amber-200 bg-amber-50">
+            <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-amber-200 bg-amber-50">
                 <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
-                <div className="flex-1">
+                <div className="min-w-0 flex-1 basis-40">
                     <p className="text-sm font-semibold text-amber-800">
                         Advertencias de exportación
                     </p>
@@ -108,7 +111,7 @@ export function ValidationWarnings({ warnings, compact = false }: ValidationWarn
                         {productosOk > 0 && ` ${productosOk} producto(s) están completos.`}
                     </p>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full font-medium">
+                <div className="flex shrink-0 items-center gap-1.5 text-xs text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full font-medium">
                     <Info className="w-3 h-3" />
                     Exportación bloqueada
                 </div>
@@ -148,6 +151,7 @@ interface TemplateRequirement {
     dataField?: string
     content?: string
     required?: boolean
+    visibleWhen?: VisibilityRule
 }
 
 export function hasIsometric(product: Record<string, unknown>): boolean {
@@ -156,8 +160,9 @@ export function hasIsometric(product: Record<string, unknown>): boolean {
 
 export function getTemplateValidationIssues(product: Record<string, unknown>, requirements: TemplateRequirement[]): TemplateValidationIssue[] {
     const issues: TemplateValidationIssue[] = []
+    const enrichedProduct = enrichProductDataWithIcons(product, {})
 
-    for (const req of requirements) {
+    for (const req of filterVisibleElements(requirements, field => getVariableValue(enrichedProduct, field))) {
         if (isPrintRuntimeVariable(req.dataField)) continue
 
         if (req.type === 'barcode' && req.dataField) {

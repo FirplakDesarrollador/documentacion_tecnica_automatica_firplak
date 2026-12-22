@@ -1,18 +1,20 @@
 'use client'
 
-import React, { useState, useRef, useEffect, MouseEvent, useCallback, useMemo } from 'react'
+import React, { useState, useRef, useEffect, useLayoutEffect, MouseEvent, useCallback, useMemo } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Save, Type, Image as ImageIcon, Box, Move, AlignLeft, AlignCenter, AlignRight, Loader2, Eye, EyeOff, Minus, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, AlignHorizontalJustifyStart, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignHorizontalJustifyCenter, AlignVerticalJustifyEnd, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Undo2, Redo2, Copy, Trash2, Shuffle, RotateCcw, LayoutGrid, Combine, FileEdit, AlertTriangle, CheckCircle2, ShieldAlert, ZoomIn, ZoomOut, Ruler, QrCode, Search, X } from 'lucide-react'
+import { Save, Type, Image as ImageIcon, Box, Move, Loader2, Eye, EyeOff, Minus, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, AlignHorizontalJustifyStart, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignVerticalJustifyEnd, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Undo2, Redo2, Copy, Crosshair, Trash2, Shuffle, LayoutGrid, Combine, FileEdit, AlertTriangle, CheckCircle2, ShieldAlert, ZoomIn, ZoomOut, QrCode, Search, X, Barcode, Braces, BringToFront, ClipboardPaste, Group, ImagePlay, Layers, Lock, LockOpen, Maximize, PanelRight, Pencil, SendToBack, Square, Ungroup } from 'lucide-react'
 import { toast } from 'sonner'
-import { updateTemplate, getPreviewProduct, getRandomPreviewProduct, validateExportFilenameLength, getTemplateLinkedDatasetsAction, getPublicDocumentQrOptionsAction, resolvePublicDocumentUrlsForProductAction } from '@/app/templates/actions'
+import { updateTemplate, getRandomPreviewProduct, validateExportFilenameLength, getTemplateLinkedDatasetsAction, getPublicDocumentQrOptionsAction, resolvePublicDocumentUrlsForProductAction } from '@/app/templates/actions'
 import {
     getRandomTemplatePreviewTarget,
-    getTemplatePreviewBase,
+    getTemplateLongestPreview,
     getTemplatePreviewTarget,
+    getTemplateVariableValues,
     searchTemplatePreviewTargets,
+    type TemplatePreviewSource,
     type TemplatePreviewTargetOption,
 } from '@/app/templates/previewActions'
 import { getDatasetsAction, FieldDef } from '@/app/datasets/actions'
@@ -61,6 +63,47 @@ import { buildPrintRuntimePreviewValues, PRINT_RUNTIME_VARIABLE_KEYS, PRINT_RUNT
 import { expandLabelBoxProducts } from '@/lib/engine/labelParts'
 import { collectRelatedDocumentQrSlots, resolveFixedDocumentQrUrl } from '@/lib/templates/documentQrFields'
 import {
+    alignElements,
+    cloneElements,
+    collectForCopy,
+    distributeElements,
+    expandToLayoutGroups,
+    getBounds,
+    getElementsInArea,
+    getElementSnapLines,
+    moveLayers,
+    removeElements,
+    sameGeometry,
+    setLayoutGroup,
+    snapBox,
+    snapResize,
+    type Alignment,
+    type Box as ElementBox,
+    type LayerMove,
+    type SnapLine,
+} from '@/lib/templates/elementOperations'
+import {
+    clearWholeBox,
+    formatWholeBox,
+    loadContent,
+    normalizeFontWeight,
+    readFormat,
+    serializeContent,
+    type TextFormat,
+    type TextFormatState,
+} from '@/lib/templates/richTextFormatting'
+import { COMPOSITE_PREVIEW_KEY, composeLongestPreview, getPreviewFields } from '@/lib/templates/longestPreview'
+import { filterVisibleElements, type VisibilityRule } from '@/lib/templates/visibilityRule'
+import { MinimumFontNotice } from '@/components/templates/editor/MinimumFontNotice'
+import { VisibilityRuleEditor } from '@/components/templates/editor/VisibilityRuleEditor'
+import { CanvasContextMenu, type ContextAction } from '@/components/templates/editor/CanvasContextMenu'
+import { IconButton, ToolDivider } from '@/components/templates/editor/EditorControls'
+import { GuidesPopover } from '@/components/templates/editor/GuidesPopover'
+import { getLayerTypeLabel, LayersPanel } from '@/components/templates/editor/LayersPanel'
+import { RichTextSurface, type RichTextHandle } from '@/components/templates/editor/RichTextSurface'
+import { TextFormatBar, type ApplyFormat } from '@/components/templates/editor/TextFormatBar'
+import { useCanvasGuides } from '@/components/templates/editor/useCanvasGuides'
+import {
     CATALOG_SCOPE_OPTIONS,
     extractTemplateScopeBindings,
     filterNamingVariableFieldsForCatalogScope,
@@ -75,7 +118,7 @@ import {
 
 export type TemplateElementType = 'text' | 'dynamic_text' | 'image' | 'barcode' | 'document_qr' | 'box' | 'rectangle' | 'dashed_line' | 'dynamic_image' | 'icon_group'
 type TemplateBrandScope = 'firplak' | 'private_label'
-type PropertiesPanelTab = 'element' | 'template'
+type PropertiesPanelTab = 'element' | 'template' | 'layers'
 
 export interface TemplateElement {
     id: string
@@ -98,6 +141,8 @@ export interface TemplateElement {
     borderWidth?: number
     lineOrientation?: 'horizontal' | 'vertical' // dashed_line only
     required?: boolean
+    /** Sin regla, el elemento se muestra siempre. */
+    visibleWhen?: VisibilityRule
     lineHeight?: number
     letterSpacing?: number
     textTransform?: TemplateTextTransform
@@ -115,6 +160,9 @@ export interface TemplateElement {
     
     // icon_group specific fields
     groupId?: string
+    // Solo para el editor: la exportación los ignora
+    layoutGroupId?: string
+    locked?: boolean
     groupGapMM?: number
     groupAlign?: 'flex-start' | 'center' | 'flex-end' | 'space-between'
     groupWrap?: boolean
@@ -140,32 +188,57 @@ export interface TemplateElement {
 }
 
 
-const MAX_HISTORY = 10
+const MAX_HISTORY = 100
+const HISTORY_GROUP_MS = 800
+const DRAG_THRESHOLD_PX = 3
+const SNAP_DISTANCE_PX = 6
 const MIN_CANVAS_ZOOM = 0.25
-const MAX_CANVAS_ZOOM = 1.5
+const MAX_CANVAS_ZOOM = 4
 const CANVAS_ZOOM_STEP = 0.25
 const WORKBENCH_PADDING_PX = 32
-const PRINT_SAFE_MARGIN_MM = 5
 
 const FONT_WEIGHT_OPTIONS = [
     { value: '300', label: 'Light' },
-    { value: 'normal', label: 'Normal' },
+    { value: '400', label: 'Normal' },
     { value: '500', label: 'Semi B' },
-    { value: 'bold', label: 'Bold' },
+    { value: '700', label: 'Bold' },
     { value: '900', label: 'Black' },
-] as const
+]
 
-function normalizeEditorFontWeight(weight?: string | null): string {
-    const normalized = String(weight || '').trim().toLowerCase()
-    const numericWeight = Number.parseInt(normalized, 10)
+const isTextElement = (element: { type: TemplateElementType }) => element.type === 'text' || element.type === 'dynamic_text'
 
-    if (normalized === '300' || numericWeight === 300) return '300'
-    if (normalized === '400' || normalized === 'normal' || numericWeight === 400) return 'normal'
-    if (normalized === '500' || numericWeight === 500) return '500'
-    if (normalized === '900' || normalized === 'black' || numericWeight >= 900) return '900'
-    if (normalized === 'bold' || numericWeight >= 600) return 'bold'
+function getElementTextFormat(element: TemplateElement): TextFormat {
+    return {
+        fontSize: element.fontSize || 12,
+        fontWeight: normalizeFontWeight(element.fontWeight),
+        fontStyle: element.fontStyle === 'italic' ? 'italic' : 'normal',
+        underline: false,
+        letterSpacing: element.letterSpacing || 0,
+        lineHeight: element.lineHeight || 1.2,
+        textAlign: element.textAlign || 'left',
+    }
+}
 
-    return 'normal'
+function createTextRoot(element: TemplateElement): HTMLElement {
+    const root = document.createElement('div')
+    loadContent(root, element.type === 'dynamic_text' ? `{${element.dataField}}` : element.content || '')
+    return root
+}
+
+/** Aplica un formato a toda la caja de texto, sin entrar a editarla. */
+function formatTextElement(element: TemplateElement, ...[prop, update]: Parameters<ApplyFormat>): TemplateElement {
+    const root = createTextRoot(element)
+    const next = formatWholeBox(root, getElementTextFormat(element), prop, update)
+    const boxValue = prop === 'underline' ? {} : { [prop]: next[prop] }
+    return { ...element, ...boxValue, ...(element.type === 'text' ? { content: serializeContent(root) } : {}) }
+}
+
+function clearTextElementFormat(element: TemplateElement): TemplateElement {
+    const cleared = { ...element, fontWeight: 'normal', fontStyle: 'normal', letterSpacing: 0, lineHeight: 1.2 }
+    if (element.type !== 'text') return cleared
+    const root = createTextRoot(element)
+    clearWholeBox(root)
+    return { ...cleared, content: serializeContent(root) }
 }
 
 type PreviewData = Record<string, unknown>
@@ -363,16 +436,6 @@ function parseTemplateElementsJson(elementsJson: string): TemplateElement[] {
     }
 }
 
-type MutableStyle = CSSStyleDeclaration & Record<string, string>
-
-function setStyleValue(style: CSSStyleDeclaration, prop: string, value: string) {
-    (style as MutableStyle)[prop] = value
-}
-
-function clearStyleValue(style: CSSStyleDeclaration, prop: string) {
-    (style as MutableStyle)[prop] = ''
-}
-
 type AssetItem = {
     id?: string
     name?: string
@@ -486,9 +549,16 @@ function OverflowText({ text, textAlign = 'left', verticalAlign = 'middle', isPr
             }
         }
 
-        // Delay mínimo para permitir que el DOM se asiente antes de medir
-        const timer = setTimeout(checkOverflow, 30)
-        return () => clearTimeout(timer)
+        // Igual que la exportación: con la letra sin cargar se mediría otra tipografía.
+        let timer: number | undefined
+        let active = true
+        void document.fonts.ready.then(() => {
+            if (active) timer = window.setTimeout(checkOverflow, 30)
+        })
+        return () => {
+            active = false
+            window.clearTimeout(timer)
+        }
     }, [displayText, isPreviewMode, adjustedFontSize, width, height])
 
     const renderTextContent = () => {
@@ -529,6 +599,20 @@ function OverflowText({ text, textAlign = 'left', verticalAlign = 'middle', isPr
             </div>
         </div>
     )
+}
+
+// Resuelve zone_home_en desde el Glosario antes de enriquecer (preview del builder)
+const enrichWithZone = async (data: PreviewData | null, resolvedAssetMap: Record<string, string>): Promise<PreviewData | null> => {
+    if (!data) return null
+    const zoneHome = typeof data.zone_home === 'string' ? data.zone_home : null
+    const zoneEn = zoneHome ? await resolveZoneHomeEnAction(zoneHome) : null
+    const dataWithZone = zoneEn ? { ...data, zone_home_en: zoneEn } : data
+    const enriched = enrichProductDataWithIcons(dataWithZone, resolvedAssetMap) as PreviewData
+    const [labelBoxPreview] = expandLabelBoxProducts(enriched)
+    return {
+        ...labelBoxPreview,
+        ...buildPrintRuntimePreviewValues(),
+    } as PreviewData
 }
 
 function DynamicImageElement({ 
@@ -600,6 +684,8 @@ function DynamicImageElement({
             const contextKey = `${el.dataField}_${key}`;
             if (previewData[contextKey] !== undefined) return String(previewData[contextKey]).replace(/\n/g, '<br>');
             if (previewData[key] !== undefined) return String(previewData[key]).replace(/\n/g, '<br>');
+            // Igual que al imprimir: un icono sin leyenda propia no escribe nada.
+            if (key.startsWith('caption_')) return '';
             return match;
         });
     }
@@ -651,1087 +737,39 @@ function DynamicImageElement({
 }
 
 
-function RichTextEditor({
-    content,
-    onChange,
-    isExternalDataSource = false,
-    datasetSchema = [],
-    variableGroups = [],
-}: {
-    content: string,
-    onChange: (val: string) => void,
-    isExternalDataSource?: boolean,
-    datasetSchema?: FieldDef[],
-    variableGroups?: VariableOptionGroup[],
-}) {
-    const editorRef = useRef<HTMLDivElement>(null);
-    const lastRangeRef = useRef<Range | null>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
-    const lineHeightRef = useRef<HTMLInputElement>(null);
-    const letterSpacingRef = useRef<HTMLInputElement>(null);
-    const [isInputFocused, setIsInputFocused] = useState(false);
-    const [currentWeight, setCurrentWeight] = useState('normal');
-
-    // Initial load only if empty
-    useEffect(() => {
-        if (editorRef.current && content && editorRef.current.innerHTML !== content) {
-            editorRef.current.innerHTML = content;
-        }
-    }, [content]);
-
-    // Update input value when selection changes
-    useEffect(() => {
-        const handleSelectionChange = () => {
-            if (editorRef.current && window.getSelection()?.rangeCount && editorRef.current.contains(window.getSelection()?.anchorNode || null)) {
-                const selection = window.getSelection();
-                if (!selection || selection.rangeCount === 0) return;
-                let node = selection.anchorNode;
-                if (node?.nodeType === 3) node = node.parentNode;
-                const element = node as HTMLElement;
-                const style = window.getComputedStyle(element);
-
-                // Update Font Size Input
-                if (!isInputFocused && inputRef.current) {
-                    const currentPx = parseFloat(style.fontSize);
-                    const currentPt = Math.round(currentPx * 0.75 * 2) / 2;
-                    inputRef.current.value = currentPt.toString();
-                }
-
-                // Update Line Height Input
-                if (lineHeightRef.current && !isInputFocused) {
-                    const style = window.getComputedStyle(element);
-                    const lh = style.lineHeight;
-                    let val = 1.2;
-                    if (lh === 'normal') val = 1.2;
-                    else if (lh.includes('px')) val = Math.round((parseFloat(lh) / parseFloat(style.fontSize)) * 100) / 100;
-                    else val = parseFloat(lh);
-
-                    // SEARCH FOR data-lh (high precision)
-                    let el: HTMLElement | null = element;
-                    while (el && el !== editorRef.current) {
-                        const saved = el.getAttribute('data-lh');
-                        if (saved) { val = parseFloat(saved); break; }
-                        el = el.parentElement;
-                    }
-                    lineHeightRef.current.value = (!isNaN(val) ? val.toFixed(2) : '1.20');
-                }
-
-                // Update Letter Spacing Input
-                if (letterSpacingRef.current && !isInputFocused) {
-                    const style = window.getComputedStyle(element);
-                    const ls = style.letterSpacing;
-                    let ratio = 0;
-                    if (ls !== 'normal' && ls !== '0px') {
-                        const px = parseFloat(ls);
-                        const fs = parseFloat(style.fontSize);
-                        ratio = (!isNaN(px) && !isNaN(fs) && fs > 0) ? Math.round((px / fs) * 100) / 100 : 0;
-                    }
-
-                    // SEARCH FOR data-ls (high precision)
-                    let el: HTMLElement | null = element;
-                    while (el && el !== editorRef.current) {
-                        const saved = el.getAttribute('data-ls');
-                        if (saved) { ratio = parseFloat(saved); break; }
-                        el = el.parentElement;
-                    }
-                    letterSpacingRef.current.value = (!isNaN(ratio) ? ratio.toFixed(2) : '0.00');
-                }
-
-                // Update Weight State
-                setCurrentWeight(normalizeEditorFontWeight(style.fontWeight));
-            }
-        };
-
-        document.addEventListener('selectionchange', handleSelectionChange);
-        return () => document.removeEventListener('selectionchange', handleSelectionChange);
-    }, [isInputFocused]);
-
-    const execCommand = (command: string, e: React.MouseEvent) => {
-        e.preventDefault();
-        document.execCommand(command, false, undefined);
-        editorRef.current?.focus();
-        if (editorRef.current) onChange(editorRef.current.innerHTML);
-    };
-
-    const handleInput = () => {
-        if (editorRef.current) {
-            onChange(editorRef.current.innerHTML);
-        }
-    };
-
-    const getSelectionLh = () => {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0 || !editorRef.current) return 1.2;
-        let node = selection.anchorNode;
-        if (node?.nodeType === 3) node = node.parentNode;
-        
-        // Search for data-lh in hierarchy (higher precision source)
-        let el = node as HTMLElement;
-        while (el && el !== editorRef.current) {
-            const dLh = el.getAttribute('data-lh');
-            if (dLh) return parseFloat(dLh);
-            el = el.parentElement as HTMLElement;
-        }
-
-        const style = window.getComputedStyle(node as HTMLElement);
-        const lh = style.lineHeight;
-        if (lh === 'normal') return 1.2;
-        if (lh.includes('px')) return parseFloat(lh) / parseFloat(style.fontSize);
-        return parseFloat(lh) || 1.2;
-    };
-
-    const getSelectionLs = () => {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0 || !editorRef.current) return 0;
-        let node = selection.anchorNode;
-        if (node?.nodeType === 3) node = node.parentNode;
-        let block = node as HTMLElement;
-        
-        while (block && block !== editorRef.current) {
-            const saved = block.getAttribute('data-ls');
-            if (saved !== null) return parseFloat(saved);
-            const d = window.getComputedStyle(block).display;
-            if (d === 'block' || block.tagName === 'DIV' || block.tagName === 'P') break;
-            block = block.parentElement as HTMLElement;
-        }
-
-        if (!block) return 0;
-        const style = window.getComputedStyle(block);
-        const ls = style.letterSpacing;
-        if (ls === 'normal' || ls === '0px') return 0;
-        const px = parseFloat(ls);
-        const fs = parseFloat(style.fontSize);
-        return (!isNaN(px) && !isNaN(fs) && fs > 0) ? Math.round((px / fs) * 100) / 100 : 0;
-    };
-
-    const applyLetterSpacing = (lsEm: number) => {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0 || !editorRef.current) return;
-        
-        // Find all blocks in selection
-        const allBlocks = Array.from(editorRef.current.querySelectorAll('div, p'))
-            .filter(node => selection.containsNode(node, true));
-
-        if (allBlocks.length > 0) {
-            allBlocks.forEach(b => {
-                const el = b as HTMLElement;
-                if (lsEm === 0) {
-                    el.style.letterSpacing = '';
-                    el.removeAttribute('data-ls');
-                } else {
-                    el.style.letterSpacing = `${lsEm}em`;
-                    el.setAttribute('data-ls', lsEm.toString());
-                }
-            });
-        } else {
-            // Apply to nearest block (fallback)
-            let node = selection.anchorNode;
-            if (node?.nodeType === 3) node = node.parentNode;
-            let block = node as HTMLElement;
-            
-            let targetBlock: HTMLElement | null = null;
-            while (block && block !== editorRef.current) {
-                const d = window.getComputedStyle(block).display;
-                if (d === 'block' || block.tagName === 'DIV' || block.tagName === 'P') {
-                    targetBlock = block;
-                    break;
-                }
-                block = block.parentElement as HTMLElement;
-            }
-
-            if (!targetBlock && editorRef.current) {
-                document.execCommand('formatBlock', false, 'div');
-                const newSel = window.getSelection();
-                let n = newSel?.anchorNode;
-                if (n?.nodeType === 3) n = n.parentNode;
-                targetBlock = n as HTMLElement;
-            }
-
-            if (targetBlock) {
-                if (lsEm === 0) {
-                    targetBlock.style.letterSpacing = '';
-                    targetBlock.removeAttribute('data-ls');
-                } else {
-                    targetBlock.style.letterSpacing = `${lsEm}em`;
-                    targetBlock.setAttribute('data-ls', lsEm.toString());
-                }
-            }
-        }
-        
-        if (editorRef.current) onChange(editorRef.current.innerHTML);
-    };
-
-    const saveSelection = () => {
-        const selection = window.getSelection();
-        if (selection && selection.rangeCount > 0 && editorRef.current?.contains(selection.anchorNode)) {
-            lastRangeRef.current = selection.getRangeAt(0);
-        }
-    };
-
-    const insertVariable = (variable: string) => {
-        if (editorRef.current) {
-            const selection = window.getSelection();
-            if (!selection) return;
-
-            if (lastRangeRef.current) {
-                selection.removeAllRanges();
-                selection.addRange(lastRangeRef.current);
-            } else {
-                editorRef.current.focus();
-                const range = document.createRange();
-                range.selectNodeContents(editorRef.current);
-                range.collapse(false);
-                selection.removeAllRanges();
-                selection.addRange(range);
-            }
-
-            const range = selection.getRangeAt(0);
-            range.deleteContents();
-
-            // Create variable span
-            const span = document.createElement('span');
-            span.className = 'technical-variable';
-            span.setAttribute('data-variable', variable);
-            span.textContent = `{${variable}}`;
-            span.style.cssText = 'color:inherit; font-weight:inherit; font-size:inherit; font-family:inherit; user-select:all; display:inline !important; white-space:pre-wrap; vertical-align:baseline; margin:0 1px;';
-
-            // Insert with zero-width spaces to fix cursor issues
-            const before = document.createTextNode('\u200B');
-            const after = document.createTextNode('\u200B');
-
-            range.insertNode(after);
-            range.insertNode(span);
-            range.insertNode(before);
-
-            // Move cursor to the position after the second ZWS
-            range.setStartAfter(after);
-            range.setEndAfter(after);
-            selection.removeAllRanges();
-            selection.addRange(range);
-
-            onChange(editorRef.current.innerHTML);
-            lastRangeRef.current = range;
-        }
-    };
-
-    const applyInlineStyle = (prop: string, value: string) => {
-        const sel = window.getSelection();
-        if (!sel || !sel.rangeCount || !editorRef.current) return;
-        const range = sel.getRangeAt(0);
-        if (range.collapsed) {
-            let node = sel.anchorNode;
-            if (node?.nodeType === 3) node = node.parentNode;
-            const el = node as HTMLElement;
-            if (el && el !== editorRef.current) {
-                setStyleValue(el.style, prop, value)
-                onChange(editorRef.current.innerHTML);
-            }
-            return;
-        }
-        const cloned = range.cloneContents();
-        cloned.querySelectorAll('*').forEach(el => {
-            clearStyleValue((el as HTMLElement).style, prop)
-        });
-        const wrapper = document.createElement('span');
-        setStyleValue(wrapper.style, prop, value)
-        wrapper.appendChild(cloned);
-        editorRef.current.focus();
-        range.deleteContents();
-        range.insertNode(wrapper);
-        const newRange = document.createRange();
-        newRange.selectNodeContents(wrapper);
-        sel.removeAllRanges();
-        sel.addRange(newRange);
-        onChange(editorRef.current.innerHTML);
+function CaptionEditor({ element, onChange }: { element: TemplateElement, onChange: (value: string) => void }) {
+    const surfaceRef = useRef<RichTextHandle>(null)
+    const base: TextFormat = {
+        fontSize: element.captionFontSize || 6.5,
+        fontWeight: normalizeFontWeight(element.fontWeight),
+        fontStyle: element.fontStyle === 'italic' ? 'italic' : 'normal',
+        underline: false,
+        letterSpacing: 0,
+        lineHeight: 1.5,
+        textAlign: element.captionTextAlign || 'center',
     }
-
-    const applyLineHeight = (value: string) => {
-        const sel = window.getSelection();
-        if (!sel || !sel.rangeCount || !editorRef.current) return;
-        editorRef.current.focus();
-        let node = sel.anchorNode;
-        if (node?.nodeType === 3) node = node.parentNode;
-        let block = node as HTMLElement;
-        while (block && block !== editorRef.current) {
-            const d = window.getComputedStyle(block).display;
-            if (d === 'block' || block.tagName === 'DIV' || block.tagName === 'P') {
-                block.style.lineHeight = value;
-                block.setAttribute('data-lh', value);
-                onChange(editorRef.current.innerHTML);
-                return;
-            }
-            block = block.parentElement as HTMLElement;
-        }
-    }
+    const [format, setFormat] = useState<TextFormatState>({ ...base, mixedFontSize: false })
+    const caption = element.caption || ''
 
     return (
-        <div className="flex flex-col border border-input rounded-md overflow-hidden bg-white focus-within:ring-1 focus-within:ring-ring">
-            <div className="flex flex-wrap items-center gap-1 border-b bg-slate-50 p-1">
-                <div className="flex shrink-0 items-center gap-1">
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('bold', e)} title="Negrita">
-                    <b>B</b>
-                </Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('italic', e)} title="Cursiva">
-                    <i>I</i>
-                </Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('underline', e)} title="Subrayado">
-                    <u>U</u>
-                </Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('removeFormat', e)} title="Borrar Formato">
-                    <Trash2 className="h-3 w-3 text-slate-400" />
-                </Button>
-                
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Font Weight Selector */}
-                <select 
-                    className="h-6 text-[10px] rounded border bg-white px-1 outline-none font-medium"
-                    value={currentWeight}
-                    onChange={(e) => {
-                        const weight = e.target.value;
-                        setCurrentWeight(weight);
-                        applyInlineStyle('fontWeight', weight);
-                    }}
-                >
-                    {FONT_WEIGHT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                            {option.label}
-                        </option>
-                    ))}
-                </select>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                <div className="flex items-center bg-white border rounded">
-                    <Button 
-                        variant="ghost" 
-                        size="icon-sm" 
-                        className="h-6 w-6 rounded-none border-r"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            const adjust = (val: number) => {
-                                let currentPt = 10.5;
-                                if (inputRef.current && inputRef.current.value) {
-                                    currentPt = parseFloat(inputRef.current.value);
-                                }
-                                const newSize = Math.max(6, Math.min(100, currentPt + val));
-                                if (inputRef.current) inputRef.current.value = newSize.toString();
-                                applyInlineStyle('fontSize', `${newSize}pt`);
-                            };
-
-                            adjust(-0.5);
-                            const interval = setInterval(() => adjust(-0.5), 150);
-                            const stop = () => {
-                                clearInterval(interval);
-                                window.removeEventListener('mouseup', stop);
-                            };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >
-                        -
-                    </Button>
-                    <input 
-                        ref={inputRef}
-                        type="text" 
-                        className="h-6 w-10 text-[10px] text-center outline-none bg-transparent"
-                        placeholder="Size"
-                        onFocus={() => setIsInputFocused(true)}
-                        onBlur={(e) => {
-                            setIsInputFocused(false);
-                            const val = (e.target as HTMLInputElement).value;
-                            if (val) {
-                                const newSize = parseFloat(val);
-                                if (!isNaN(newSize)) {
-                                    if (inputRef.current) inputRef.current.value = newSize.toString();
-                                    applyInlineStyle('fontSize', `${Math.max(6, Math.min(100, newSize))}pt`);
-                                }
-                            }
-                        }}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                (e.target as HTMLInputElement).blur();
-                            }
-                        }}
-                    />
-                    <Button 
-                        variant="ghost" 
-                        size="icon-sm" 
-                        className="h-6 w-6 rounded-none border-l"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            const adjust = (val: number) => {
-                                let currentPt = 10.5;
-                                if (inputRef.current && inputRef.current.value) {
-                                    currentPt = parseFloat(inputRef.current.value);
-                                }
-                                const newSize = Math.max(6, Math.min(100, currentPt + val));
-                                if (inputRef.current) inputRef.current.value = newSize.toString();
-                                applyInlineStyle('fontSize', `${newSize}pt`);
-                            };
-
-                            adjust(0.5);
-                            const interval = setInterval(() => adjust(0.5), 150);
-                            const stop = () => {
-                                clearInterval(interval);
-                                window.removeEventListener('mouseup', stop);
-                            };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >
-                        +
-                    </Button>
-                </div>
-
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Line Height Control */}
-                <div className="flex items-center bg-white border rounded">
-                    <Button 
-                        variant="ghost" 
-                        size="icon-sm" 
-                        className="h-6 w-6 rounded-none border-r"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            let startVal = getSelectionLh();
-                            const adjust = (val: number) => {
-                                startVal = Math.round(Math.max(0.4, Math.min(3.0, startVal + val)) * 100) / 100;
-                                if (lineHeightRef.current) lineHeightRef.current.value = startVal.toFixed(2);
-                                applyLineHeight(startVal.toString());
-                            };
-
-                            adjust(-0.05);
-                            const interval = setInterval(() => adjust(-0.05), 150);
-                            const stop = () => {
-                                clearInterval(interval);
-                                window.removeEventListener('mouseup', stop);
-                            };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >
-                        -
-                    </Button>
-                    <input 
-                        ref={lineHeightRef}
-                        type="text" 
-                        className="h-6 w-8 text-[10px] text-center outline-none bg-transparent"
-                        placeholder="1.2"
-                        onFocus={() => setIsInputFocused(true)}
-                        onBlur={(e) => {
-                            setIsInputFocused(false);
-                            const val = (e.target as HTMLInputElement).value;
-                            if (val) {
-                                applyLineHeight(val);
-                            }
-                        }}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                (e.target as HTMLInputElement).blur();
-                            }
-                        }}
-                    />
-                    <Button 
-                        variant="ghost" 
-                        size="icon-sm" 
-                        className="h-6 w-6 rounded-none border-l"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            let startVal = getSelectionLh();
-                            const adjust = (val: number) => {
-                                startVal = Math.round(Math.max(0.4, Math.min(3.0, startVal + val)) * 100) / 100;
-                                if (lineHeightRef.current) lineHeightRef.current.value = startVal.toFixed(2);
-                                applyLineHeight(startVal.toString());
-                            };
-
-                            adjust(0.05);
-                            const interval = setInterval(() => adjust(0.05), 150);
-                            const stop = () => {
-                                clearInterval(interval);
-                                window.removeEventListener('mouseup', stop);
-                            };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >
-                        +
-                    </Button>
-                </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                {/* Alignment buttons */}
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('justifyLeft', e)} title="Alinear izquierda">
-                    <AlignLeft className="h-3 w-3" />
-                </Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('justifyCenter', e)} title="Centrar">
-                    <AlignCenter className="h-3 w-3" />
-                </Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('justifyRight', e)} title="Alinear derecha">
-                    <AlignRight className="h-3 w-3" />
-                </Button>
-
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Letter Spacing (Kerning) stepper */}
-                <span className="text-[9px] text-slate-400 font-medium select-none">LS</span>
-                <div className="flex items-center bg-white border rounded">
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-r"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            editorRef.current?.focus();
-                            let startVal = getSelectionLs();
-                            const adjust = (v: number) => {
-                                startVal = Math.round((startVal + v) * 100) / 100;
-                                if (letterSpacingRef.current) letterSpacingRef.current.value = startVal.toString();
-                                applyLetterSpacing(startVal);
-                            };
-                            adjust(-0.01);
-                            const iv = setInterval(() => adjust(-0.01), 100);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >-</Button>
-                    <input
-                        ref={letterSpacingRef}
-                        type="text"
-                        className="h-6 w-10 text-[10px] text-center outline-none bg-transparent"
-                        placeholder="0em"
-                        onFocus={() => setIsInputFocused(true)}
-                        onBlur={(e) => {
-                            setIsInputFocused(false);
-                            const v = parseFloat(e.target.value);
-                            if (!isNaN(v)) applyLetterSpacing(v);
-                        }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                    />
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-l"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            editorRef.current?.focus();
-                            let startVal = getSelectionLs();
-                            const adjust = (v: number) => {
-                                startVal = Math.round((startVal + v) * 100) / 100;
-                                if (letterSpacingRef.current) letterSpacingRef.current.value = startVal.toString();
-                                applyLetterSpacing(startVal);
-                            };
-                            adjust(0.01);
-                            const iv = setInterval(() => adjust(0.01), 100);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >+</Button>
-                </div>
-                </div>
-
-
-                <select
-                    className="h-6 min-w-32 flex-1 basis-32 cursor-pointer rounded border bg-slate-100 px-1 text-[10px] outline-none hover:bg-slate-200"
-                    defaultValue=""
-                    onFocus={saveSelection}
-                    onMouseEnter={saveSelection}
-                    onMouseDown={saveSelection}
-                    onChange={(e) => {
-                        insertVariable(e.target.value);
-                        e.target.value = "";
-                    }}
-                >
-                    <option value="" disabled>+ Variable</option>
-                    {isExternalDataSource && datasetSchema.length > 0 ? (
-                        <>
-                        <optgroup label="Dataset Externo">
-                            {datasetSchema.map(f => (
-                                <option key={f.key} value={f.key}>{f.label}</option>
-                            ))}
-                        </optgroup>
-                        {renderVariableOptionGroups([PRINT_RUNTIME_VARIABLE_GROUP])}
-                        </>
-                    ) : variableGroups.length > 0 ? (
-                        renderVariableOptionGroups(variableGroups)
-                    ) : (
-                        <>
-                        <optgroup label="Producto">
-                            <option value="sku_base">SKU base</option>
-                            <option value="sku_complete">SKU completo</option>
-                            <option value="final_name_es">Nombre (ES)</option>
-                            <option value="final_name_en">Nombre (EN)</option>
-                            <option value="technical_description_es">Descripción Técnica (ES)</option>
-                            <option value="technical_description_en">Descripción Técnica (EN)</option>
-                            <option value="color_code">Código color</option>
-                            <option value="name_color_sap">Nombre color</option>
-                            <option value="use_destination">Uso (Designación)</option>
-                            <option value="zone_home">Zona Firplak</option>
-                            <option value="carb2">Certificación CARB2</option>
-                        </optgroup>
-                        <optgroup label="Medidas">
-                            <option value="width_cm">Ancho (cm)</option>
-                            <option value="height_cm">Alto (cm)</option>
-                            <option value="depth_cm">Fondo (cm)</option>
-                            <option value="width_in">Ancho (in)</option>
-                            <option value="height_in">Alto (in)</option>
-                            <option value="depth_in">Fondo (in)</option>
-                        </optgroup>
-                        {renderVariableOptionGroups([PRINT_RUNTIME_VARIABLE_GROUP])}
-                        <optgroup label="Otros">
-                            <option value="commercial_measure">Medida Comercial</option>
-                            <option value="weight_kg">Peso (kg)</option>
-                            <option value="weight_lb">Peso (lb)</option>
-                            <option value="line">Línea</option>
-                        </optgroup>
-                        </>
-                    )}
-                    {/* NOTE: Icon variables removed from text — use 'Icono Variable' element type instead */}
-                </select>
-            </div>
-            <div
-                ref={editorRef}
-                contentEditable
-                onInput={handleInput}
-                onMouseUp={saveSelection}
-                onKeyUp={saveSelection}
-                onFocus={saveSelection}
-                onBlur={saveSelection}
-                className="min-h-20 p-2 text-sm outline-none"
-                style={{ direction: 'ltr', whiteSpace: 'pre-wrap' }}
+        <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+            <TextFormatBar
+                format={format}
+                weights={FONT_WEIGHT_OPTIONS}
+                minFontSize={4}
+                onFormat={(...args) => surfaceRef.current?.format(...args)}
+                onClear={() => surfaceRef.current?.clearFormat()}
+                className="border-b border-slate-200 bg-slate-50 p-1"
             />
-        </div>
-    )
-}
-
-/**
- * CaptionEditor — mini rich-text editor scoped to dynamic_image captions.
- * Same toolbar as RichTextEditor (Bold, Italic, Weight, Size, Line Height)
- * but without the variable insertion selector.
- * Backward-compatible: if caption is plain text with \n it converts to <br> on mount.
- */
-function CaptionEditor({ content, onChange }: { content: string, onChange: (val: string) => void }) {
-    const editorRef = useRef<HTMLDivElement>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
-    const lineHeightRef = useRef<HTMLInputElement>(null);
-    const letterSpacingRef = useRef<HTMLInputElement>(null);
-    const [isInputFocused, setIsInputFocused] = useState(false);
-    const [currentWeight, setCurrentWeight] = useState('normal');
-
-    useEffect(() => {
-        if (editorRef.current) {
-            const html = content.includes('<')
-                ? content                        // Already HTML — load as-is
-                : content.replace(/\n/g, '<br>') // Plain text — convert newlines
-            if (editorRef.current.innerHTML !== html) {
-                editorRef.current.innerHTML = html
-            }
-        }
-    }, [content]);
-
-    // Sync toolbar state with selection
-    useEffect(() => {
-        const handleSelectionChange = () => {
-            if (editorRef.current && window.getSelection()?.rangeCount && editorRef.current.contains(window.getSelection()?.anchorNode || null)) {
-                const selection = window.getSelection();
-                if (!selection || selection.rangeCount === 0) return;
-                let node = selection.anchorNode;
-                if (node?.nodeType === 3) node = node.parentNode;
-                const element = node as HTMLElement;
-                const style = window.getComputedStyle(element);
-
-                if (!isInputFocused && inputRef.current) {
-                    const currentPx = parseFloat(style.fontSize);
-                    const currentPt = Math.round(currentPx * 0.75 * 2) / 2;
-                    inputRef.current.value = currentPt.toString();
-                }
-                if (lineHeightRef.current && document.activeElement !== lineHeightRef.current) {
-                    const style = window.getComputedStyle(element);
-                    const lh = style.lineHeight;
-                    let val = 1.2;
-                    if (lh === 'normal') val = 1.2;
-                    else if (lh.includes('px')) val = Math.round((parseFloat(lh) / parseFloat(style.fontSize)) * 100) / 100;
-                    else val = parseFloat(lh);
-
-                    // SEARCH FOR data-lh (high precision)
-                    let el: HTMLElement | null = element;
-                    while (el && el !== editorRef.current) {
-                        const saved = el.getAttribute('data-lh');
-                        if (saved) { val = parseFloat(saved); break; }
-                        el = el.parentElement;
-                    }
-                    lineHeightRef.current.value = (!isNaN(val) ? val.toFixed(2) : '1.20');
-                }
-                if (letterSpacingRef.current && document.activeElement !== letterSpacingRef.current) {
-                    const style = window.getComputedStyle(element);
-                    const ls = style.letterSpacing;
-                    let ratio = 0;
-                    if (ls !== 'normal' && ls !== '0px') {
-                        const px = parseFloat(ls);
-                        const fs = parseFloat(style.fontSize);
-                        ratio = (!isNaN(px) && !isNaN(fs) && fs > 0) ? Math.round((px / fs) * 100) / 100 : 0;
-                    }
-
-                    // SEARCH FOR data-ls (high precision)
-                    let el: HTMLElement | null = element;
-                    while (el && el !== editorRef.current) {
-                        const saved = el.getAttribute('data-ls');
-                        if (saved) { ratio = parseFloat(saved); break; }
-                        el = el.parentElement;
-                    }
-                    letterSpacingRef.current.value = (!isNaN(ratio) ? ratio.toFixed(2) : '0.00');
-                }
-                setCurrentWeight(normalizeEditorFontWeight(style.fontWeight));
-            }
-        };
-        document.addEventListener('selectionchange', handleSelectionChange);
-        return () => document.removeEventListener('selectionchange', handleSelectionChange);
-    }, [isInputFocused]);
-
-    const execCommand = (command: string, e: React.MouseEvent) => {
-        e.preventDefault();
-        document.execCommand(command, false, undefined);
-        editorRef.current?.focus();
-        if (editorRef.current) onChange(editorRef.current.innerHTML);
-    };
-
-    const handleInput = () => {
-        if (editorRef.current) onChange(editorRef.current.innerHTML);
-    };
-
-    const applyCaptionInlineStyle = (prop: string, value: string) => {
-        const sel = window.getSelection();
-        if (!sel || !sel.rangeCount || !editorRef.current) return;
-        const range = sel.getRangeAt(0);
-        if (range.collapsed) {
-            let node = sel.anchorNode;
-            if (node?.nodeType === 3) node = node.parentNode;
-            const el = node as HTMLElement;
-            if (el && el !== editorRef.current) {
-                setStyleValue(el.style, prop, value)
-                onChange(editorRef.current.innerHTML);
-            }
-            return;
-        }
-        const cloned = range.cloneContents();
-        cloned.querySelectorAll('*').forEach(el => {
-            clearStyleValue((el as HTMLElement).style, prop)
-        });
-        const wrapper = document.createElement('span');
-        setStyleValue(wrapper.style, prop, value)
-        wrapper.appendChild(cloned);
-        editorRef.current.focus();
-        document.execCommand('insertHTML', false, wrapper.outerHTML);
-        onChange(editorRef.current.innerHTML);
-    }
-
-    const applyCaptionLineHeight = (value: string) => {
-        const sel = window.getSelection();
-        if (!sel || !sel.rangeCount || !editorRef.current) return;
-        editorRef.current.focus();
-        let node = sel.anchorNode;
-        if (node?.nodeType === 3) node = node.parentNode;
-        let block = node as HTMLElement;
-        while (block && block !== editorRef.current) {
-            const d = window.getComputedStyle(block).display;
-            if (d === 'block' || block.tagName === 'DIV' || block.tagName === 'P') {
-                block.style.lineHeight = value;
-                block.setAttribute('data-lh', value);
-                onChange(editorRef.current.innerHTML);
-                return;
-            }
-            block = block.parentElement as HTMLElement;
-        }
-    }
-
-    const applySize = (newSize: number) => {
-        if (inputRef.current) inputRef.current.value = newSize.toString();
-        applyCaptionInlineStyle('fontSize', `${newSize}pt`);
-    };
-
-    const applyLineHeight = (newLh: number) => {
-        applyCaptionLineHeight((Math.round(newLh * 100) / 100).toString());
-    };
-
-
-    const getSelectionLh = () => {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0 || !editorRef.current) return 1.2;
-        let node = selection.anchorNode;
-        if (node?.nodeType === 3) node = node.parentNode;
-
-        // HIGHER PRECISION: Check for data-lh in ancestors
-        let el = node as HTMLElement;
-        while (el && el !== editorRef.current) {
-            const saved = el.getAttribute('data-lh');
-            if (saved) return parseFloat(saved);
-            el = el.parentElement as HTMLElement;
-        }
-
-        const style = window.getComputedStyle(node as HTMLElement);
-        const lh = style.lineHeight;
-        if (lh === 'normal') return 1.2;
-        if (lh.includes('px')) return parseFloat(lh) / parseFloat(style.fontSize);
-        return parseFloat(lh) || 1.2;
-    };
-
-    const getSelectionLs = () => {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0) return 0;
-        let node = selection.anchorNode;
-        if (node?.nodeType === 3) node = node.parentNode;
-        let block = node as HTMLElement;
-        
-        // 1. Try to read our custom attribute first (maximum precision)
-        while (block && block !== editorRef.current) {
-            const saved = block.getAttribute('data-ls');
-            if (saved !== null) return parseFloat(saved);
-            const d = window.getComputedStyle(block).display;
-            if (d === 'block' || block.tagName === 'DIV' || block.tagName === 'P') break;
-            block = block.parentElement as HTMLElement;
-        }
-
-        // 2. Fallback to computed style
-        if (!block) return 0;
-        const style = window.getComputedStyle(block);
-        const ls = style.letterSpacing;
-        if (ls === 'normal' || ls === '0px') return 0;
-        const px = parseFloat(ls);
-        const fs = parseFloat(style.fontSize);
-        return (!isNaN(px) && !isNaN(fs) && fs > 0) ? Math.round((px / fs) * 100) / 100 : 0;
-    };
-
-    /**
-     * Apply letter-spacing (in em) to the nearest block ancestor.
-     */
-    const applyLetterSpacing = (lsEm: number) => {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0 || !editorRef.current) return;
-        
-        // Find all block elements (DIV, P) within the editor that intersect with the selection
-        const blocks = Array.from(editorRef.current.querySelectorAll('div, p'))
-            .filter(block => selection.containsNode(block, true));
-            
-        if (blocks.length > 0) {
-            // Apply to all selected blocks
-            blocks.forEach(block => {
-                const b = block as HTMLElement;
-                if (lsEm === 0) {
-                    b.style.letterSpacing = '';
-                    b.removeAttribute('data-ls');
-                } else {
-                    b.style.letterSpacing = `${lsEm}em`;
-                    b.setAttribute('data-ls', lsEm.toString());
-                }
-            });
-        } else {
-            // Fallback: apply to nearest block if selection is collapsed or no blocks contain it
-            let node = selection.anchorNode;
-            if (node?.nodeType === 3) node = node.parentNode;
-            let block = node as HTMLElement;
-            
-            let targetBlock: HTMLElement | null = null;
-            while (block && block !== editorRef.current) {
-                const d = window.getComputedStyle(block).display;
-                if (d === 'block' || block.tagName === 'DIV' || block.tagName === 'P') {
-                    targetBlock = block;
-                    break;
-                }
-                block = block.parentElement as HTMLElement;
-            }
-
-            if (!targetBlock && editorRef.current) {
-                document.execCommand('formatBlock', false, 'div');
-                const newSel = window.getSelection();
-                let n = newSel?.anchorNode;
-                if (n?.nodeType === 3) n = n.parentNode;
-                targetBlock = n as HTMLElement;
-            }
-
-            if (targetBlock) {
-                if (lsEm === 0) {
-                    targetBlock.style.letterSpacing = '';
-                    targetBlock.removeAttribute('data-ls');
-                } else {
-                    targetBlock.style.letterSpacing = `${lsEm}em`;
-                    targetBlock.setAttribute('data-ls', lsEm.toString());
-                }
-            }
-        }
-        
-        if (editorRef.current) onChange(editorRef.current.innerHTML);
-    };
-
-    const getSelectionSize = () => {
-        if (inputRef.current && inputRef.current.value) return parseFloat(inputRef.current.value);
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0) return 6.5;
-        let node = selection.anchorNode;
-        if (node?.nodeType === 3) node = node.parentNode;
-        return Math.round(parseFloat(window.getComputedStyle(node as HTMLElement).fontSize) * 0.75 * 2) / 2;
-    };
-
-    return (
-        <div className="flex flex-col border border-input rounded-md overflow-hidden bg-white focus-within:ring-1 focus-within:ring-ring">
-            {/* Toolbar */}
-            <div className="flex flex-wrap bg-slate-50 border-b p-1 gap-1 items-center">
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('bold', e)} title="Negrita"><b>B</b></Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('italic', e)} title="Cursiva"><i>I</i></Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('removeFormat', e)} title="Borrar Formato"><Trash2 className="h-3 w-3 text-slate-400" /></Button>
-
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Font Weight */}
-                <select
-                    className="h-6 text-[10px] rounded border bg-white px-1 outline-none font-medium"
-                    value={currentWeight}
-                    onChange={(e) => {
-                        const weight = e.target.value;
-                        setCurrentWeight(weight);
-                        applyCaptionInlineStyle('fontWeight', weight);
-                    }}
-                >
-                    {FONT_WEIGHT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                            {option.label}
-                        </option>
-                    ))}
-                </select>
-
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Font Size stepper */}
-                <div className="flex items-center bg-white border rounded">
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-r"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            const adjust = (v: number) => { const s = Math.max(5, Math.min(72, getSelectionSize() + v)); if (inputRef.current) inputRef.current.value = s.toString(); applySize(s); };
-                            adjust(-0.5);
-                            const iv = setInterval(() => adjust(-0.5), 150);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >-</Button>
-                    <input ref={inputRef} type="text" className="h-6 w-10 text-[10px] text-center outline-none bg-transparent" placeholder="pt"
-                        onFocus={() => setIsInputFocused(true)}
-                        onBlur={(e) => { setIsInputFocused(false); const v = parseFloat(e.target.value); if (!isNaN(v)) applySize(v); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                    />
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-l"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            const adjust = (v: number) => { const s = Math.max(5, Math.min(72, getSelectionSize() + v)); if (inputRef.current) inputRef.current.value = s.toString(); applySize(s); };
-                            adjust(0.5);
-                            const iv = setInterval(() => adjust(0.5), 150);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >+</Button>
-                </div>
-
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Line Height stepper */}
-                <div className="flex items-center bg-white border rounded">
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-r"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            let startVal = getSelectionLh(); 
-                            const adjust = (v: number) => { 
-                                startVal = Math.round(Math.max(0.4, Math.min(3.0, startVal + v)) * 100) / 100; 
-                                if (lineHeightRef.current) lineHeightRef.current.value = startVal.toFixed(2); 
-                                applyLineHeight(startVal); 
-                            };
-                            adjust(-0.05);
-                            const iv = setInterval(() => adjust(-0.05), 150);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >-</Button>
-                    <input ref={lineHeightRef} type="text" className="h-6 w-8 text-[10px] text-center outline-none bg-transparent" placeholder="1.2"
-                        onFocus={() => setIsInputFocused(true)}
-                        onBlur={(e) => { setIsInputFocused(false); const v = parseFloat(e.target.value); if (!isNaN(v)) applyLineHeight(v); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                    />
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-l"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            let startVal = getSelectionLh(); 
-                            const adjust = (v: number) => { 
-                                startVal = Math.round(Math.max(0.4, Math.min(3.0, startVal + v)) * 100) / 100; 
-                                if (lineHeightRef.current) lineHeightRef.current.value = startVal.toFixed(2); 
-                                applyLineHeight(startVal); 
-                            };
-                            adjust(0.05);
-                            const iv = setInterval(() => adjust(0.05), 150);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >+</Button>
-                </div>
-
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Alignment — fully local, inside the HTML */}
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('justifyLeft', e)} title="Alinear izquierda"><AlignLeft className="h-3 w-3" /></Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('justifyCenter', e)} title="Centrar"><AlignCenter className="h-3 w-3" /></Button>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6" onMouseDown={(e) => execCommand('justifyRight', e)} title="Alinear derecha"><AlignRight className="h-3 w-3" /></Button>
-
-                <div className="h-4 w-px bg-slate-300 mx-1" />
-
-                {/* Letter Spacing (Kerning) stepper — applied at block level, no font-size side effects */}
-                <span className="text-[9px] text-slate-400 font-medium select-none">LS</span>
-                <div className="flex items-center bg-white border rounded">
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-r"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            editorRef.current?.focus();
-                            
-                            let startVal = getSelectionLs();
-                            const adjust = (v: number) => {
-                                startVal = Math.round((startVal + v) * 100) / 100;
-                                if (letterSpacingRef.current) letterSpacingRef.current.value = startVal.toString();
-                                applyLetterSpacing(startVal);
-                            };
-                            
-                            adjust(-0.01);
-                            const iv = setInterval(() => adjust(-0.01), 100);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >-</Button>
-                    <input
-                        ref={letterSpacingRef}
-                        type="text"
-                        className="h-6 w-10 text-[10px] text-center outline-none bg-transparent"
-                        placeholder="0em"
-                        onFocus={() => setIsInputFocused(true)}
-                        onBlur={(e) => {
-                            setIsInputFocused(false);
-                            const v = parseFloat(e.target.value);
-                            if (!isNaN(v)) applyLetterSpacing(v);
-                        }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                    />
-                    <Button variant="ghost" size="icon-sm" className="h-6 w-6 rounded-none border-l"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            editorRef.current?.focus();
-                            
-                            let startVal = getSelectionLs();
-                            const adjust = (v: number) => {
-                                startVal = Math.round((startVal + v) * 100) / 100;
-                                if (letterSpacingRef.current) letterSpacingRef.current.value = startVal.toString();
-                                applyLetterSpacing(startVal);
-                            };
-                            
-                            adjust(0.01);
-                            const iv = setInterval(() => adjust(0.01), 100);
-                            const stop = () => { clearInterval(iv); window.removeEventListener('mouseup', stop); };
-                            window.addEventListener('mouseup', stop);
-                        }}
-                    >+</Button>
-                </div>
-            </div>
-
-            {/* Editable area */}
-            <div
-                ref={editorRef}
-                contentEditable
-                onInput={handleInput}
-                className="min-h-15 p-2 text-[8pt] outline-none leading-snug"
-                style={{ direction: 'ltr', whiteSpace: 'pre-wrap' }}
+            <RichTextSurface
+                handleRef={surfaceRef}
+                content={caption.includes('<') ? caption : caption.replace(/\n/g, '<br>')}
+                base={base}
+                onChange={onChange}
+                onFormatChange={setFormat}
+                ariaLabel="Texto debajo del icono"
+                className="min-h-16 p-2"
+                style={{ fontSize: `${base.fontSize}pt`, lineHeight: base.lineHeight, textAlign: base.textAlign, whiteSpace: 'pre-wrap' }}
             />
         </div>
     )
@@ -1743,7 +781,14 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     const [elements, setElements] = useState<TemplateElement[]>(initialElements)
     const [selectedIds, setSelectedIds] = useState<string[]>([])
     const [canvasZoom, setCanvasZoom] = useState(1)
-    const [showPrintGuides, setShowPrintGuides] = useState(true)
+    const [guides, updateGuides] = useCanvasGuides(template.id)
+    const [snapLines, setSnapLines] = useState<SnapLine[]>([])
+    const [isPanelOpen, setIsPanelOpen] = useState(true)
+    const [editingTextId, setEditingTextId] = useState<string | null>(null)
+    const [editingFormat, setEditingFormat] = useState<TextFormatState | null>(null)
+    const [contextMenu, setContextMenu] = useState<{ x: number, y: number } | null>(null)
+    const richTextRef = useRef<RichTextHandle>(null)
+    const elementsRef = useRef(elements)
     const [isSaving, setIsSaving] = useState(false)
     const [isModified, setIsModifiedState] = useState(false)
     const isModifiedRef = useRef(false)
@@ -1822,12 +867,18 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     )
 
     // History Stack for Undo / Redo
-    const [history, setHistory] = useState<TemplateElement[][]>([initialElements])
-    const [historyIndex, setHistoryIndex] = useState(0)
+    const [history, setHistory] = useState<{ entries: TemplateElement[][], index: number }>({ entries: [initialElements], index: 0 })
+    const lastCommitRef = useRef({ key: '', time: 0 })
+    const canUndo = history.index > 0
+    const canRedo = history.index < history.entries.length - 1
 
     // Dragging State
     const [isDragging, setIsDragging] = useState(false)
-    const [dragOffsets, setDragOffsets] = useState<{ id: string, offsetX: number, offsetY: number }[]>([])
+    const [dragStart, setDragStart] = useState<{ mouseX: number, mouseY: number, origins: Map<string, ElementBox>, referenceCandidate: string | null } | null>(null)
+    /** Elemento que no se mueve al alinear; se elige con un clic dentro de la selección. */
+    const [referenceId, setReferenceId] = useState<string | null>(null)
+    const [pointedId, setPointedId] = useState<string | null>(null)
+    const marqueeRef = useRef<HTMLDivElement>(null)
 
     // Resizing State
     const [isResizing, setIsResizing] = useState(false)
@@ -1839,6 +890,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     const [isPreviewMode, setIsPreviewMode] = useState(false)
     const [isLoadingRandom, setIsLoadingRandom] = useState(false)
     const [previewData, setPreviewData] = useState<PreviewData | null>(null)
+    /** Solo se muestra la última vista previa pedida, aunque otra anterior tarde más en llegar. */
+    const previewRequestRef = useRef(0)
     const [previewSearchQuery, setPreviewSearchQuery] = useState('')
     const [previewSearchResults, setPreviewSearchResults] = useState<TemplatePreviewTargetOption[]>([])
     const [isSearchingPreview, setIsSearchingPreview] = useState(false)
@@ -1855,22 +908,10 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
     const enrichedData = React.useMemo<PreviewData | null>(() => {
         if (!previewData) return null
+        // La mezcla ya trae cada icono resuelto desde su propio producto.
+        if (previewData[COMPOSITE_PREVIEW_KEY]) return previewData
         return enrichProductDataWithIcons(previewData, assetMap) as PreviewData
     }, [previewData, assetMap])
-
-    // Helper: resuelve zone_home_en desde el Glosario antes de enriquecer (preview del builder)
-    const enrichWithZone = async (data: PreviewData | null, resolvedAssetMap: Record<string, string>): Promise<PreviewData | null> => {
-        if (!data) return null
-        const zoneHome = typeof data.zone_home === 'string' ? data.zone_home : null
-        const zoneEn = zoneHome ? await resolveZoneHomeEnAction(zoneHome) : null
-        const dataWithZone = zoneEn ? { ...data, zone_home_en: zoneEn } : data
-        const enriched = enrichProductDataWithIcons(dataWithZone, resolvedAssetMap) as PreviewData
-        const [labelBoxPreview] = expandLabelBoxProducts(enriched)
-        return {
-            ...labelBoxPreview,
-            ...buildPrintRuntimePreviewValues(),
-        } as PreviewData
-    }
 
     const getPreviewScopeArgs = useCallback(() => ({
         brandScope: isCoreCatalog ? brandScope : 'firplak' as TemplateBrandScope,
@@ -1887,29 +928,45 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         return dataSource
     }, [dataSource, linkedDatasets])
 
+    const previewSource = useMemo<TemplatePreviewSource>(() => (
+        isCoreCatalog
+            ? { scope: catalogScope, ...getPreviewScopeArgs() }
+            : { datasetId: effectivePreviewSource }
+    ), [catalogScope, effectivePreviewSource, getPreviewScopeArgs, isCoreCatalog])
+
+    const loadLongestPreview = useCallback(async (): Promise<PreviewData | null> => {
+        const { fields, iconFields } = getPreviewFields(elementsRef.current)
+        const preview = await getTemplateLongestPreview(String(template.id), previewSource, fields, iconFields)
+        if (!preview) return null
+        const resolvedAssets = await resolveAssetsAction([])
+        const base = await enrichWithZone(preview.base as PreviewData, resolvedAssets)
+        return base && composeLongestPreview(base, preview, resolvedAssets) as PreviewData
+    }, [previewSource, template.id])
+
+    // La vista previa siempre abre con las variables más largas.
     useEffect(() => {
         if (!isPreviewMode) return
 
+        const request = ++previewRequestRef.current
         let cancelled = false
+        const isCurrent = () => !cancelled && request === previewRequestRef.current
 
         const refreshPreview = async () => {
             if (effectivePreviewSource === 'custom_datasets' || !effectivePreviewSource) return
-            const { brandScope: previewBrandScope, privateLabelClientName: previewClientName } = getPreviewScopeArgs()
-            const data = isCoreCatalog
-                ? await getTemplatePreviewBase(catalogScope, previewBrandScope, previewClientName)
-                : await getPreviewProduct(effectivePreviewSource, previewBrandScope, previewClientName)
-            const resolvedAssets = await resolveAssetsAction([])
-            if (!cancelled) {
-                setPreviewData(await enrichWithZone(data, resolvedAssets))
+            try {
+                const data = await loadLongestPreview()
+                if (isCurrent()) setPreviewData(data)
+            } catch {
+                if (isCurrent()) toast.error('No se pudieron cargar las variables más largas.')
             }
         }
 
-        refreshPreview()
+        void refreshPreview()
 
         return () => {
             cancelled = true
         }
-    }, [catalogScope, effectivePreviewSource, getPreviewScopeArgs, isCoreCatalog, isPreviewMode])
+    }, [effectivePreviewSource, isPreviewMode, loadLongestPreview])
 
     useEffect(() => {
         const query = previewSearchQuery.trim()
@@ -2044,11 +1101,10 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         }
     }, [previewData, previewDocumentQrKey, previewDocumentQrSlots])
 
-    const handleDataSourceChange = async (newSource: string) => {
+    const handleDataSourceChange = (newSource: string) => {
         setDataSource(newSource)
         setIsModified(true)
         const nextIsCoreCatalog = isCoreCatalogDataSource(newSource)
-        const nextCatalogScope: CatalogScope = nextIsCoreCatalog ? 'sku' : catalogScope
         if (nextIsCoreCatalog) setCatalogScope('sku')
 
         // Brand scoping only applies to Firplak Core.
@@ -2086,18 +1142,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             }
         }
 
-        // Reload preview product for the new source
-        // For custom_datasets, the effectivePreviewSource will resolve when linkedDatasets load
-        const nextBrandScope = nextIsCoreCatalog ? brandScope : 'firplak'
-        const nextPrivateLabelClientName =
-            nextIsCoreCatalog && brandScope === 'private_label'
-                ? String(privateLabelClientName || '').trim()
-                : null
-        const data = nextIsCoreCatalog
-            ? await getTemplatePreviewBase(nextCatalogScope, nextBrandScope, nextPrivateLabelClientName)
-            : await getPreviewProduct(newSource, nextBrandScope, nextPrivateLabelClientName)
-        const assetsRemote = await resolveAssetsAction([])
-        setPreviewData(await enrichWithZone(data, assetsRemote))
+        // La vista previa, si está abierta, se vuelve a cargar con la fuente nueva.
+        setPreviewData(null)
     }
 
     // Determinar si es fuente externa o core Firplak
@@ -2154,7 +1200,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     const CANVAS_HEIGHT = template.height_mm * PIXELS_PER_MM
     const scaledCanvasWidth = CANVAS_WIDTH * canvasZoom
     const scaledCanvasHeight = CANVAS_HEIGHT * canvasZoom
-    const printSafeMarginPx = PRINT_SAFE_MARGIN_MM * PIXELS_PER_MM
+    const printSafeMarginPx = guides.marginMm * PIXELS_PER_MM
     const zoomPercent = Math.round(canvasZoom * 100)
     const canZoomOut = canvasZoom > MIN_CANVAS_ZOOM
     const canZoomIn = canvasZoom < MAX_CANVAS_ZOOM
@@ -2173,7 +1219,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
         const availableWidth = Math.max(workbench.clientWidth - WORKBENCH_PADDING_PX * 2, 1)
         const availableHeight = Math.max(workbench.clientHeight - WORKBENCH_PADDING_PX * 2, 1)
-        updateCanvasZoom(Math.min(availableWidth / CANVAS_WIDTH, availableHeight / CANVAS_HEIGHT, 1))
+        updateCanvasZoom(Math.min(availableWidth / CANVAS_WIDTH, availableHeight / CANVAS_HEIGHT))
     }, [CANVAS_HEIGHT, CANVAS_WIDTH, updateCanvasZoom])
 
     // Warn before leaving if unsaved changes exist
@@ -2229,78 +1275,148 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     };
 
     // Undo / Redo Logic
-    const commitHistory = useCallback((newElements: TemplateElement[]) => {
+    useLayoutEffect(() => {
+        elementsRef.current = elements
+    }, [elements])
+
+    /** Guarda un paso para deshacer. Los cambios seguidos con la misma clave cuentan como uno. */
+    const commitHistory = useCallback((newElements: TemplateElement[], groupKey = '') => {
+        const now = Date.now()
+        const last = lastCommitRef.current
+        const continuesLast = groupKey !== '' && groupKey === last.key && now - last.time < HISTORY_GROUP_MS
+        lastCommitRef.current = { key: groupKey, time: now }
+        elementsRef.current = newElements
         setElements(newElements)
         setIsModified(true)
-
         setHistory(prev => {
-            // Use the current historyIndex to slice. 
-            // Note: Since we need historyIndex here, we must keep it in deps.
-            const newHistory = prev.slice(0, historyIndex + 1)
-            newHistory.push([...newElements])
-            if (newHistory.length > MAX_HISTORY) {
-                newHistory.shift()
-                // If we shifted, the index doesn't change relative to the end, 
-                // but since we are at the end, historyIndex+1 becomes the new length.
-            }
-            return newHistory
+            const replacesLast = continuesLast && prev.index > 0
+            const kept = prev.entries.slice(0, replacesLast ? prev.index : prev.index + 1)
+            const entries = [...kept, newElements].slice(-MAX_HISTORY)
+            return { entries, index: entries.length - 1 }
         })
-        
-        setHistoryIndex(prev => {
-            const next = prev + 1
-            return next >= MAX_HISTORY ? MAX_HISTORY - 1 : next
-        })
-    }, [historyIndex, setIsModified])
+    }, [setIsModified])
 
-    const undo = useCallback(() => {
-        if (historyIndex > 0) {
-            const newIndex = historyIndex - 1
-            setHistoryIndex(newIndex)
-            setElements(history[newIndex])
-            setIsModified(true)
-            setSelectedIds([])
-        }
-    }, [history, historyIndex, setIsModified])
+    const goToHistory = useCallback((index: number) => {
+        const target = history.entries[index]
+        if (!target) return
+        lastCommitRef.current = { key: '', time: 0 }
+        setHistory(prev => ({ ...prev, index }))
+        setElements(target)
+        setIsModified(true)
+        setSelectedIds([])
+    }, [history, setIsModified])
 
-    const redo = useCallback(() => {
-        if (historyIndex < history.length - 1) {
-            const newIndex = historyIndex + 1
-            setHistoryIndex(newIndex)
-            setElements(history[newIndex])
-            setIsModified(true)
-            setSelectedIds([])
-        }
-    }, [history, historyIndex, setIsModified])
+    const undo = useCallback(() => goToHistory(history.index - 1), [goToHistory, history.index])
+    const redo = useCallback(() => goToHistory(history.index + 1), [goToHistory, history.index])
 
     const updateSelectedElements = useCallback((updates: Partial<TemplateElement>) => {
-        setElements(prev => {
-            const newElements = prev.map(el => selectedIds.includes(el.id) ? { ...el, ...updates } : el)
-            commitHistory(newElements)
-            return newElements
-        })
+        commitHistory(
+            elementsRef.current.map(el => selectedIds.includes(el.id) ? { ...el, ...updates } : el),
+            `${Object.keys(updates).join()}:${selectedIds.join()}`,
+        )
     }, [selectedIds, commitHistory])
 
     const removeSelectedElements = useCallback(() => {
-        setElements(prev => {
-            const newElements = prev.filter(el => !selectedIds.includes(el.id))
-            commitHistory(newElements)
-            return newElements
-        })
+        const remaining = removeElements(elementsRef.current, selectedIds)
+        if (remaining.length === elementsRef.current.length) {
+            toast('El elemento está bloqueado. Desbloquéalo para eliminarlo.')
+            return
+        }
+        commitHistory(remaining)
         setSelectedIds([])
     }, [selectedIds, commitHistory])
 
+    const insertCopies = useCallback((source: TemplateElement[]) => {
+        const copies = cloneElements(source, 10, () => crypto.randomUUID()).map(el => ({ ...el, locked: undefined }))
+        commitHistory([...elementsRef.current, ...copies])
+        setSelectedIds(copies.filter(el => !el.groupId).map(el => el.id))
+    }, [commitHistory])
+
     const duplicateSelectedElements = useCallback(() => {
         if (selectedIds.length === 0) return
-        setElements(prev => {
-            const toCopy = prev.filter(el => selectedIds.includes(el.id))
-            const newEls = toCopy.map(el => ({ ...el, id: crypto.randomUUID(), x: el.x + 10, y: el.y + 10 }))
-            const newElements = [...prev, ...newEls]
-            commitHistory(newElements)
-            setSelectedIds(newEls.map(e => e.id))
-            return newElements
-        })
+        insertCopies(collectForCopy(elementsRef.current, selectedIds))
+    }, [selectedIds, insertCopies])
+
+    const copySelectedElements = useCallback(() => {
+        sessionStorage.setItem('template_clipboard', JSON.stringify(collectForCopy(elementsRef.current, selectedIds)))
+        toast('Elementos copiados')
+    }, [selectedIds])
+
+    const pasteElements = useCallback(() => {
+        const stored = sessionStorage.getItem('template_clipboard')
+        if (!stored) return
+        try {
+            insertCopies(JSON.parse(stored) as TemplateElement[])
+            toast('Elementos pegados')
+        } catch (error) {
+            console.error(error)
+        }
+    }, [insertCopies])
+
+    const moveSelectedLayers = useCallback((move: LayerMove, ids: string[] = selectedIds) => {
+        commitHistory(moveLayers(elementsRef.current, ids, move))
     }, [selectedIds, commitHistory])
 
+    const toggleLock = useCallback((ids: string[]) => {
+        const lock = elementsRef.current.some(el => ids.includes(el.id) && !el.locked)
+        commitHistory(elementsRef.current.map(el => ids.includes(el.id) ? { ...el, locked: lock || undefined } : el))
+    }, [commitHistory])
+
+    const toggleLayoutGroup = useCallback((group: boolean) => {
+        commitHistory(setLayoutGroup(elementsRef.current, selectedIds, group ? crypto.randomUUID() : undefined))
+    }, [selectedIds, commitHistory])
+
+    const startTextEditing = useCallback((id: string) => {
+        setSelectedIds([id])
+        setEditingFormat(null)
+        setEditingTextId(id)
+    }, [])
+
+    const updateEditingText = useCallback((content: string) => {
+        setElements(prev => prev.map(el => el.id === editingTextId ? { ...el, content } : el))
+        setIsModified(true)
+    }, [editingTextId, setIsModified])
+
+    /** Toda una sesión de escritura queda como un solo paso para deshacer. */
+    const finishTextEditing = useCallback(() => {
+        const before = history.entries[history.index].find(el => el.id === editingTextId)
+        const after = elementsRef.current.find(el => el.id === editingTextId)
+        setEditingTextId(null)
+        setEditingFormat(null)
+        if (after && before?.content !== after.content) commitHistory(elementsRef.current)
+    }, [commitHistory, editingTextId, history])
+
+    useEffect(() => {
+        if (!editingTextId) return
+        const handlePointerDown = (event: PointerEvent) => {
+            const target = event.target as HTMLElement
+            if (richTextRef.current?.contains(target) || target.closest('[data-text-tools]')) return
+            finishTextEditing()
+        }
+        document.addEventListener('pointerdown', handlePointerDown, true)
+        return () => document.removeEventListener('pointerdown', handlePointerDown, true)
+    }, [editingTextId, finishTextEditing])
+
+    const applyTextFormat: ApplyFormat = (prop, update, options) => {
+        if (editingTextId) {
+            richTextRef.current?.format(prop, update, options)
+            return
+        }
+        commitHistory(
+            elementsRef.current.map(el => selectedIds.includes(el.id) && isTextElement(el) ? formatTextElement(el, prop, update as never) : el),
+            `text-${prop}:${selectedIds.join()}`,
+        )
+    }
+
+    const clearTextFormat = () => {
+        if (editingTextId) {
+            richTextRef.current?.clearFormat()
+            return
+        }
+        commitHistory(elementsRef.current.map(el => selectedIds.includes(el.id) && isTextElement(el) ? clearTextElementFormat(el) : el))
+    }
+
+    /** Fila automática: la exportación acomoda los iconos y cierra el espacio de los que no aplican. */
     const groupElements = useCallback(() => {
         const selectedEls = elements.filter(el => selectedIds.includes(el.id) && (el.type === 'image' || el.type === 'dynamic_image'));
         if (selectedEls.length < 2) {
@@ -2308,30 +1424,17 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             return;
         }
 
-        const minX = Math.min(...selectedEls.map(e => e.x));
-        const minY = Math.min(...selectedEls.map(e => e.y));
-        const maxX = Math.max(...selectedEls.map(e => e.x + e.width));
-        const maxY = Math.max(...selectedEls.map(e => e.y + e.height));
-
         const newId = crypto.randomUUID();
         const newGroup: TemplateElement = {
             id: newId,
             type: 'icon_group',
-            x: minX,
-            y: minY,
-            width: maxX - minX,
-            height: maxY - minY,
+            ...getBounds(selectedEls),
             groupGapMM: 2,
             groupAlign: 'flex-start',
             groupWrap: false
         };
-
-        const newElements = elements.map(el => {
-            if (selectedIds.includes(el.id) && (el.type === 'image' || el.type === 'dynamic_image')) {
-                return { ...el, groupId: newId };
-            }
-            return el;
-        });
+        const rowIds = new Set(selectedEls.map(el => el.id));
+        const newElements = elements.map(el => rowIds.has(el.id) ? { ...el, groupId: newId, layoutGroupId: undefined } : el);
 
         commitHistory([...newElements, newGroup]);
         setSelectedIds([newId]);
@@ -2360,6 +1463,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     // Keyboard shortcuts
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (editingTextId) return
             const activeTag = document.activeElement?.tagName || '';
             const isInput = ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeTag);
             const isEditable = (document.activeElement as HTMLElement)?.isContentEditable;
@@ -2398,36 +1502,25 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                 }
             }
 
-            // Copy & Paste (Ctrl+C, Ctrl+V)
-            if (e.ctrlKey && key === 'c') {
-                if (!isTyping && selectedIds.length > 0) {
-                    // We don't preventDefault here to allow standard text copy if something else is weirdly focused
-                    // but we do our internal copy
-                    const toCopy = elements.filter(el => selectedIds.includes(el.id))
-                    sessionStorage.setItem('template_clipboard', JSON.stringify(toCopy))
-                    toast("Elementos copiados")
-                }
+            if (e.ctrlKey && key === 'c' && !isTyping && selectedIds.length > 0) copySelectedElements()
+            if (e.ctrlKey && key === 'v' && !isTyping && sessionStorage.getItem('template_clipboard')) {
+                e.preventDefault()
+                pasteElements()
             }
-            if (e.ctrlKey && key === 'v') {
-                if (!isTyping) {
-                    const stored = sessionStorage.getItem('template_clipboard')
-                    if (stored) {
-                        e.preventDefault() // Prevent browser default paste if we are handling it
-                        try {
-                            const parsed: TemplateElement[] = JSON.parse(stored)
-                            const newEls = parsed.map(el => ({ 
-                                ...el, 
-                                id: crypto.randomUUID(), 
-                                x: el.x + 10, 
-                                y: el.y + 10 
-                            }))
-                            commitHistory([...elements, ...newEls])
-                            setSelectedIds(newEls.map(e => e.id))
-                            toast("Elementos pegados")
-                        } catch (err) {
-                            console.error(err)
-                        }
-                    }
+
+            // Agrupar: Ctrl+G, desagrupar: Ctrl+Shift+G
+            if (e.ctrlKey && key === 'g' && !isTyping && selectedIds.length > 0) {
+                e.preventDefault()
+                if (e.shiftKey) toggleLayoutGroup(false)
+                else if (selectedIds.length > 1) toggleLayoutGroup(true)
+            }
+
+            // Enter: escribir en el texto seleccionado
+            if (e.key === 'Enter' && !isTyping && activeTag !== 'BUTTON' && selectedIds.length === 1) {
+                const selected = elements.find(el => el.id === selectedIds[0])
+                if (selected?.type === 'text' && !selected.locked) {
+                    e.preventDefault()
+                    startTextEditing(selected.id)
                 }
             }
 
@@ -2439,26 +1532,16 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                     const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0
                     const dy = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0
                     
-                    const newElements = elements.map(el => {
-                        if (selectedIds.includes(el.id)) {
-                            return { ...el, x: el.x + dx, y: el.y + dy }
-                        }
-                        return el
-                    })
-                    setElements(newElements)
-                    if (!e.repeat) {
-                        commitHistory(newElements)
-                    } else {
-                        // For repeated keys, we update state immediately and will commit eventually
-                        // To keep it simple, we commit every time but we could debounce
-                        commitHistory(newElements)
-                    }
+                    commitHistory(
+                        elements.map(el => selectedIds.includes(el.id) && !el.locked ? { ...el, x: el.x + dx, y: el.y + dy } : el),
+                        `nudge:${selectedIds.join()}`,
+                    )
                 }
             }
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [undo, redo, selectedIds, elements, commitHistory, removeSelectedElements, duplicateSelectedElements])
+    }, [undo, redo, selectedIds, elements, commitHistory, removeSelectedElements, duplicateSelectedElements, copySelectedElements, pasteElements, toggleLayoutGroup, startTextEditing, editingTextId])
 
     const handleSave = async () => {
         if (isCoreCatalog && scopeValidationIssues.length > 0) {
@@ -2510,22 +1593,10 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         }
     }
 
-    const handleTogglePreview = async () => {
-        if (!isPreviewMode) {
-            if (!previewData) {
-                const { brandScope: previewBrandScope, privateLabelClientName: previewClientName } = getPreviewScopeArgs()
-                const data = isCoreCatalog
-                    ? await getTemplatePreviewBase(catalogScope, previewBrandScope, previewClientName)
-                    : await getPreviewProduct(effectivePreviewSource, previewBrandScope, previewClientName)
-                // Resolve system asset URLs (icons, logos) and enrich product data with icon fields
-                const assetMap = await resolveAssetsAction([])
-                setPreviewData(await enrichWithZone(data, assetMap))
-            }
-        }
-        setIsPreviewMode(!isPreviewMode)
-    }
+    const handleTogglePreview = () => setIsPreviewMode(!isPreviewMode)
 
     const handleRandomPreview = async () => {
+        previewRequestRef.current++
         setIsLoadingRandom(true)
         try {
             // Exclude the active entity when the preview operates on the catalog Core.
@@ -2549,21 +1620,23 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         }
     }
 
-    const handleBasePreview = async () => {
+    const handleLongestPreview = async () => {
+        const request = ++previewRequestRef.current
         setIsLoadingRandom(true)
         try {
-            const { brandScope: previewBrandScope, privateLabelClientName: previewClientName } = getPreviewScopeArgs()
-            const data = isCoreCatalog
-                ? await getTemplatePreviewBase(catalogScope, previewBrandScope, previewClientName)
-                : await getPreviewProduct(effectivePreviewSource, previewBrandScope, previewClientName)
-            const assetMap = await resolveAssetsAction([])
-            setPreviewData(await enrichWithZone(data, assetMap))
+            const data = await loadLongestPreview()
+            if (request !== previewRequestRef.current) return
+            if (data) setPreviewData(data)
+            else toast('No se encontraron productos para esta plantilla')
+        } catch {
+            toast.error('No se pudieron cargar las variables más largas.')
         } finally {
             setIsLoadingRandom(false)
         }
     }
 
     const handleSelectPreviewTarget = async (target: TemplatePreviewTargetOption) => {
+        previewRequestRef.current++
         setIsLoadingSelectedPreview(true)
         try {
             const { brandScope: previewBrandScope, privateLabelClientName: previewClientName } = getPreviewScopeArgs()
@@ -2650,49 +1723,18 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         }
 
         commitHistory(type === 'rectangle' ? [newEl, ...elements] : [...elements, newEl])
-        setSelectedIds([newEl.id])
+        if (type === 'text') startTextEditing(newEl.id)
+        else setSelectedIds([newEl.id])
     }
 
-    // Remove un-hoisted funcs
-    // Align Tools
-    const alignElements = (alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
-        if (selectedIds.length < 2) return
-        const selectedEls = elements.filter(el => selectedIds.includes(el.id))
-        const newElements = elements.map(el => {
-            if (!selectedIds.includes(el.id)) return el
-            let newX = el.x
-            let newY = el.y
-
-            if (alignment === 'left') {
-                newX = Math.min(...selectedEls.map(e => e.x))
-            } else if (alignment === 'right') {
-                const maxX = Math.max(...selectedEls.map(e => e.x + e.width))
-                newX = maxX - el.width
-            } else if (alignment === 'center') {
-                const minX = Math.min(...selectedEls.map(e => e.x))
-                const maxX = Math.max(...selectedEls.map(e => e.x + e.width))
-                const centerX = (minX + maxX) / 2
-                newX = centerX - (el.width / 2)
-            } else if (alignment === 'top') {
-                newY = Math.min(...selectedEls.map(e => e.y))
-            } else if (alignment === 'bottom') {
-                const maxY = Math.max(...selectedEls.map(e => e.y + e.height))
-                newY = maxY - el.height
-            } else if (alignment === 'middle') {
-                const minY = Math.min(...selectedEls.map(e => e.y))
-                const maxY = Math.max(...selectedEls.map(e => e.y + e.height))
-                const centerY = (minY + maxY) / 2
-                newY = centerY - (el.height / 2)
-            }
-            return { ...el, x: Math.round(newX), y: Math.round(newY) }
-        })
-        commitHistory(newElements)
+    const alignSelection = (alignment: Alignment) => {
+        commitHistory(alignElements(elements, selectedIds, alignment, activeReferenceId))
     }
 
     const alignWorkspace = (alignment: 'center_h' | 'center_v') => {
         if (selectedIds.length !== 1) return
         const el = elements.find(e => e.id === selectedIds[0])
-        if (!el) return
+        if (!el || el.locked) return
 
         const newElements = elements.map(e => {
             if (e.id === el.id) {
@@ -2707,95 +1749,122 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         commitHistory(newElements)
     }
 
-    // Distribute Tools
-    const distributeElements = (axis: 'horizontal' | 'vertical') => {
-        if (selectedIds.length < 3) return
-        const selectedEls = elements.filter(el => selectedIds.includes(el.id))
+    const distributeSelection = (axis: 'x' | 'y') => {
+        commitHistory(distributeElements(elements, selectedIds, axis))
+    }
 
-        if (axis === 'horizontal') {
-            const sorted = [...selectedEls].sort((a, b) => a.x - b.x)
-            const firstEl = sorted[0]
-            const lastEl = sorted[sorted.length - 1]
-            const totalSpan = (lastEl.x + lastEl.width) - firstEl.x
-            const totalElemWidth = sorted.reduce((sum, el) => sum + el.width, 0)
-            const gap = (totalSpan - totalElemWidth) / (sorted.length - 1)
-
-            let currentX = firstEl.x + firstEl.width + gap
-            const positions: Record<string, number> = {}
-            for (let i = 1; i < sorted.length - 1; i++) {
-                positions[sorted[i].id] = Math.round(currentX)
-                currentX += sorted[i].width + gap
-            }
-
-            const newElements = elements.map(el => {
-                if (!selectedIds.includes(el.id)) return el
-                if (positions[el.id] !== undefined) return { ...el, x: positions[el.id] }
-                return el
-            })
-            commitHistory(newElements)
-
-        } else {
-            const sorted = [...selectedEls].sort((a, b) => a.y - b.y)
-            const firstEl = sorted[0]
-            const lastEl = sorted[sorted.length - 1]
-            const totalSpan = (lastEl.y + lastEl.height) - firstEl.y
-            const totalElemHeight = sorted.reduce((sum, el) => sum + el.height, 0)
-            const gap = (totalSpan - totalElemHeight) / (sorted.length - 1)
-
-            let currentY = firstEl.y + firstEl.height + gap
-            const positions: Record<string, number> = {}
-            for (let i = 1; i < sorted.length - 1; i++) {
-                positions[sorted[i].id] = Math.round(currentY)
-                currentY += sorted[i].height + gap
-            }
-
-            const newElements = elements.map(el => {
-                if (!selectedIds.includes(el.id)) return el
-                if (positions[el.id] !== undefined) return { ...el, y: positions[el.id] }
-                return el
-            })
-            commitHistory(newElements)
+    /** Dibuja el recuadro directo en pantalla: el lienzo no se vuelve a calcular mientras se arrastra. */
+    const startMarquee = (e: MouseEvent, keptIds: string[]) => {
+        const canvas = canvasRef.current
+        const marquee = marqueeRef.current
+        if (e.button !== 0 || !canvas || !marquee) return
+        const toSheet = (event: { clientX: number; clientY: number }) => {
+            const rect = canvas.getBoundingClientRect()
+            return { x: (event.clientX - rect.left) / canvasZoom, y: (event.clientY - rect.top) / canvasZoom }
         }
+        const start = toSheet(e)
+        let area: ElementBox | null = null
+
+        const handleMove = (event: globalThis.MouseEvent) => {
+            const current = toSheet(event)
+            const width = Math.abs(current.x - start.x)
+            const height = Math.abs(current.y - start.y)
+            if (!area && Math.hypot(width, height) * canvasZoom < DRAG_THRESHOLD_PX) return
+            area = { x: Math.min(start.x, current.x), y: Math.min(start.y, current.y), width, height }
+            Object.assign(marquee.style, {
+                display: 'block',
+                left: `${area.x * canvasZoom}px`, top: `${area.y * canvasZoom}px`,
+                width: `${width * canvasZoom}px`, height: `${height * canvasZoom}px`,
+            })
+        }
+        const handleUp = () => {
+            window.removeEventListener('mousemove', handleMove)
+            window.removeEventListener('mouseup', handleUp)
+            marquee.style.display = 'none'
+            if (area) setSelectedIds([...new Set([...keptIds, ...getElementsInArea(canvasElements, area)])])
+        }
+        window.addEventListener('mousemove', handleMove)
+        window.addEventListener('mouseup', handleUp)
     }
 
     // Drag, Drop and Resize Implementation
-    const handleCanvasClick = (e: MouseEvent) => {
-        if (e.target === canvasRef.current) {
-            setSelectedIds([])
-        }
+    const handleWorkbenchMouseDown = (e: MouseEvent) => {
+        if (e.button !== 0) return
+        const keptIds = e.shiftKey ? selectedIds : []
+        setSelectedIds(keptIds)
+        setReferenceId(null)
+        startMarquee(e, keptIds)
     }
 
     const handleMouseDownOnElement = (e: MouseEvent, id: string) => {
         e.stopPropagation()
-        let newSelectedIds = [...selectedIds]
+        const targetIds = expandToLayoutGroups(elements, [id])
+        const wasSelected = selectedIds.includes(id)
 
-        if (e.shiftKey) {
-            if (newSelectedIds.includes(id)) {
-                newSelectedIds = newSelectedIds.filter(i => i !== id)
-            } else {
-                newSelectedIds.push(id)
-            }
-        } else {
-            if (!newSelectedIds.includes(id)) {
-                newSelectedIds = [id]
-            }
+        if (!wasSelected) setReferenceId(null)
+        setPointedId(id)
+        if (e.button !== 0) {
+            if (!wasSelected) setSelectedIds(targetIds)
+            return
         }
 
+        const newSelectedIds = e.shiftKey
+            ? wasSelected
+                ? selectedIds.filter(selectedId => !targetIds.includes(selectedId))
+                : [...new Set([...selectedIds, ...targetIds])]
+            : wasSelected ? selectedIds : targetIds
         setSelectedIds(newSelectedIds)
 
-        if (!canvasRef.current || newSelectedIds.length === 0) return
+        // Un fondo bloqueado no se mueve: arrastrar sobre él dibuja el recuadro de selección.
+        if (elements.find(el => el.id === id)?.locked) {
+            startMarquee(e, e.shiftKey ? selectedIds : [])
+            return
+        }
+
+        const movable = elements.filter(el => newSelectedIds.includes(el.id) && !el.locked)
+        if (!canvasRef.current || movable.length === 0) return
         const rect = canvasRef.current.getBoundingClientRect()
-        const mouseX = (e.clientX - rect.left) / canvasZoom
-        const mouseY = (e.clientY - rect.top) / canvasZoom
-
-        const offsets = newSelectedIds?.map(selectedId => {
-            const el = elements.find(el => el.id === selectedId)
-            return el ? { id: selectedId, offsetX: mouseX - el.x, offsetY: mouseY - el.y } : null
-        }).filter((o): o is { id: string, offsetX: number, offsetY: number } => o !== null)
-
-        setDragOffsets(offsets)
+        setDragStart({
+            referenceCandidate: wasSelected && !e.shiftKey && selectedIds.length > 1 ? id : null,
+            mouseX: (e.clientX - rect.left) / canvasZoom,
+            mouseY: (e.clientY - rect.top) / canvasZoom,
+            origins: new Map(movable.map(el => [el.id, { x: el.x, y: el.y, width: el.width, height: el.height }])),
+        })
         setIsDragging(true)
     }
+
+    const handleElementDoubleClick = (el: TemplateElement) => {
+        if (el.locked) {
+            toast('El elemento está bloqueado.')
+        } else if (el.type === 'text') {
+            startTextEditing(el.id)
+        } else {
+            // Dentro de un grupo, el doble clic elige solo ese elemento.
+            setSelectedIds([el.id])
+        }
+    }
+
+    const handleContextMenu = (e: MouseEvent) => {
+        if (editingTextId) return
+        e.preventDefault()
+        setContextMenu({ x: e.clientX, y: e.clientY })
+    }
+
+    const closeContextMenu = useCallback(() => setContextMenu(null), [])
+
+    /** Líneas a las que se pega lo que se está moviendo: hoja, margen, guías y demás elementos. */
+    const getSnapLines = useCallback((movingIds: Set<string>): SnapLine[] => {
+        const sheet: ElementBox = { x: 0, y: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT }
+        const margin: ElementBox = {
+            x: printSafeMarginPx, y: printSafeMarginPx,
+            width: CANVAS_WIDTH - printSafeMarginPx * 2, height: CANVAS_HEIGHT - printSafeMarginPx * 2,
+        }
+        const others = elementsRef.current.filter(el => !el.groupId && !movingIds.has(el.id))
+        return [
+            ...getElementSnapLines(guides.visible ? [sheet, margin, ...others] : [sheet, ...others]),
+            ...(guides.visible ? guides.custom.map(guide => ({ axis: guide.axis, position: guide.positionMm * PIXELS_PER_MM })) : []),
+        ]
+    }, [CANVAS_HEIGHT, CANVAS_WIDTH, guides, printSafeMarginPx])
 
     const handleResizeMouseDown = (e: MouseEvent, id: string, handle: string) => {
         e.stopPropagation()
@@ -2811,30 +1880,48 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         setIsResizing(true)
     }
 
+    const dragMovedRef = useRef(false)
+
     useEffect(() => {
+        // La referencia se actualiza de inmediato para no perder el último tramo al soltar.
+        const previewGeometry = (update: (el: TemplateElement) => TemplateElement) => {
+            elementsRef.current = elementsRef.current.map(update)
+            setElements(elementsRef.current)
+        }
+
         const handleMouseMove = (e: globalThis.MouseEvent) => {
-            if (isDragging && selectedIds.length > 0 && canvasRef.current) {
+            if (isDragging && dragStart && canvasRef.current) {
                 const rect = canvasRef.current.getBoundingClientRect()
-                const mouseX = (e.clientX - rect.left) / canvasZoom
-                const mouseY = (e.clientY - rect.top) / canvasZoom
+                let dx = (e.clientX - rect.left) / canvasZoom - dragStart.mouseX
+                let dy = (e.clientY - rect.top) / canvasZoom - dragStart.mouseY
+                if (!dragMovedRef.current && Math.hypot(dx, dy) * canvasZoom < DRAG_THRESHOLD_PX) return
+                dragMovedRef.current = true
 
-                setElements(prev => prev.map(el => {
-                    if (selectedIds.includes(el.id)) {
-                        const offset = dragOffsets.find(o => o.id === el.id)
-                        if (offset) {
-                            if (el.type === 'rectangle') {
-                                return { ...el, ...moveRectangleWithinCanvas(el, mouseX - offset.offsetX, mouseY - offset.offsetY, CANVAS_WIDTH, CANVAS_HEIGHT) }
-                            }
-                            return { ...el, x: Math.round(mouseX - offset.offsetX), y: Math.round(mouseY - offset.offsetY) }
-                        }
+                const bounds = getBounds([...dragStart.origins.values()])
+                const snap = guides.snap && !e.altKey
+                    ? snapBox({ ...bounds, x: bounds.x + dx, y: bounds.y + dy }, getSnapLines(new Set(dragStart.origins.keys())), SNAP_DISTANCE_PX / canvasZoom)
+                    : { dx: 0, dy: 0, guides: [] }
+                dx += snap.dx
+                dy += snap.dy
+                setSnapLines(snap.guides)
+
+                previewGeometry(el => {
+                    const origin = dragStart.origins.get(el.id)
+                    if (!origin) return el
+                    if (el.type === 'rectangle') {
+                        return { ...el, ...moveRectangleWithinCanvas(el, origin.x + dx, origin.y + dy, CANVAS_WIDTH, CANVAS_HEIGHT) }
                     }
-                    return el
-                }))
+                    return { ...el, x: Math.round(origin.x + dx), y: Math.round(origin.y + dy) }
+                })
             } else if (isResizing && resizingElementId && resizeStartRect && resizeStartMouse) {
-                const dx = (e.clientX - resizeStartMouse.x) / canvasZoom
-                const dy = (e.clientY - resizeStartMouse.y) / canvasZoom
+                const start: ElementBox = { x: resizeStartRect.x, y: resizeStartRect.y, width: resizeStartRect.w, height: resizeStartRect.h }
+                const moved = { dx: (e.clientX - resizeStartMouse.x) / canvasZoom, dy: (e.clientY - resizeStartMouse.y) / canvasZoom, guides: [] }
+                const { dx, dy, guides: activeLines } = guides.snap && !e.altKey && resizeHandle
+                    ? snapResize(start, resizeHandle, moved.dx, moved.dy, getSnapLines(new Set([resizingElementId])), SNAP_DISTANCE_PX / canvasZoom)
+                    : moved
+                setSnapLines(activeLines)
 
-                setElements(prev => prev.map(el => {
+                previewGeometry(el => {
                     if (el.id === resizingElementId) {
                         if (el.type === 'rectangle' && resizeHandle) {
                             return { ...el, ...resizeRectangleWithinCanvas({ x: resizeStartRect.x, y: resizeStartRect.y, width: resizeStartRect.w, height: resizeStartRect.h }, resizeHandle, dx, dy, CANVAS_WIDTH, CANVAS_HEIGHT) }
@@ -2853,16 +1940,18 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                         return { ...el, x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) }
                     }
                     return el
-                }))
+                })
             }
         }
 
         const handleMouseUp = () => {
-            if (isDragging || isResizing) {
-                // Determine if state actually changed before committing to history
-                // (Optimization: only commit when mouse is released to avoid overwhelming history)
-                commitHistory(elements)
-            }
+            // Un clic sin movimiento no gasta un paso de deshacer.
+            if (!sameGeometry(elementsRef.current, history.entries[history.index])) commitHistory(elementsRef.current)
+            const candidate = dragStart?.referenceCandidate
+            if (candidate && !dragMovedRef.current) setReferenceId(current => current === candidate ? null : candidate)
+            dragMovedRef.current = false
+            setDragStart(null)
+            setSnapLines([])
             setIsDragging(false)
             setIsResizing(false)
             setResizingElementId(null)
@@ -2878,9 +1967,16 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             window.removeEventListener('mousemove', handleMouseMove)
             window.removeEventListener('mouseup', handleMouseUp)
         }
-    }, [CANVAS_HEIGHT, CANVAS_WIDTH, canvasZoom, isDragging, isResizing, selectedIds, dragOffsets, resizeStartRect, resizeStartMouse, resizeHandle, resizingElementId, commitHistory, elements])
+    }, [CANVAS_HEIGHT, CANVAS_WIDTH, canvasZoom, isDragging, isResizing, dragStart, guides.snap, getSnapLines, history, resizeStartRect, resizeStartMouse, resizeHandle, resizingElementId, commitHistory])
 
     const activeEl = selectedIds.length === 1 ? elements.find(e => e.id === selectedIds[0]) : null
+    const activeReferenceId = selectedIds.length > 1 && referenceId && selectedIds.includes(referenceId) ? referenceId : null
+    const alignSuffix = activeReferenceId ? ' con la referencia' : ''
+    const isCompositePreview = Boolean(previewData?.[COMPOSITE_PREVIEW_KEY])
+    // La mezcla muestra todo a la vez; con un producto real se aplican las condiciones.
+    const canvasElements = isPreviewMode && enrichedData && !isCompositePreview
+        ? filterVisibleElements(elements, field => getVariableValue(enrichedData, field))
+        : elements
     const effectiveTemplateFontFamily = getTemplateFontCssStack(templateFontFamily)
     const templateFontLabel = getTemplateFontLabel(templateFontFamily)
     const activeDocumentQrPreviewUrl = activeEl?.type === 'document_qr'
@@ -2900,214 +1996,230 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         if (!nextTab) return
 
         const timer = window.setTimeout(() => {
-            setPropertiesPanelTab(nextTab)
+            setPropertiesPanelTab(prev => prev === 'layers' ? prev : nextTab)
         }, 0)
 
         return () => window.clearTimeout(timer)
     }, [selectedIds])
 
-    // Helper to render Resize Handles
-    const renderResizeHandles = (el: TemplateElement) => {
-        if (!selectedIds.includes(el.id) || selectedIds.length > 1) return null;
+    const selectedElements = elements.filter(el => selectedIds.includes(el.id))
+    const firstSelectedText = selectedElements.find(isTextElement)
+    const selectedTextFormat = firstSelectedText
+        ? readFormat(createTextRoot(firstSelectedText), null, getElementTextFormat(firstSelectedText))
+        : null
+    const textFormat = editingTextId ? editingFormat ?? selectedTextFormat : selectedTextFormat
+    const isLayoutGroupSelected = selectedElements.some(el => el.layoutGroupId)
+    const isSelectionLocked = selectedElements.length > 0 && selectedElements.every(el => el.locked)
+    const canCreateIconRow = selectedIds.length > 1 && selectedElements.every(el => el.type === 'image' || el.type === 'dynamic_image')
 
-        const handleClass = "absolute w-3 h-3 bg-white border border-blue-600 rounded-full z-20 hover:scale-125 transition-transform"
+    const variableOptions = isExternalDataSource && datasetSchema.length > 0 ? (
+        <>
+            <optgroup label="Dataset Externo">
+                {datasetSchema.map(field => <option key={field.key} value={field.key}>{field.label}</option>)}
+            </optgroup>
+            {renderVariableOptionGroups([PRINT_RUNTIME_VARIABLE_GROUP])}
+        </>
+    ) : renderVariableOptionGroups(templateVariableGroups)
+
+    const contextActions: ContextAction[] = selectedElements.length === 0
+        ? [{ label: 'Pegar', icon: <ClipboardPaste />, shortcut: 'Ctrl+V', onSelect: pasteElements }]
+        : [
+            ...(activeEl?.type === 'text' && !activeEl.locked ? [{ label: 'Editar texto', icon: <Pencil />, shortcut: 'Enter', onSelect: () => startTextEditing(activeEl.id) }] : []),
+            { label: 'Copiar', icon: <Copy />, shortcut: 'Ctrl+C', onSelect: copySelectedElements },
+            { label: 'Pegar', icon: <ClipboardPaste />, shortcut: 'Ctrl+V', onSelect: pasteElements },
+            { label: 'Duplicar', icon: <Copy />, shortcut: 'Ctrl+D', onSelect: duplicateSelectedElements },
+            { label: 'Traer al frente', icon: <BringToFront />, startsGroup: true, onSelect: () => moveSelectedLayers('front') },
+            { label: 'Subir una capa', icon: <BringToFront />, onSelect: () => moveSelectedLayers('forward') },
+            { label: 'Bajar una capa', icon: <SendToBack />, onSelect: () => moveSelectedLayers('backward') },
+            { label: 'Enviar al fondo', icon: <SendToBack />, onSelect: () => moveSelectedLayers('back') },
+            ...(selectedIds.length > 1 && pointedId && selectedIds.includes(pointedId) ? [{
+                label: activeReferenceId === pointedId ? 'Quitar como referencia' : 'Alinear con este como referencia',
+                icon: <Crosshair />,
+                startsGroup: true,
+                onSelect: () => setReferenceId(activeReferenceId === pointedId ? null : pointedId),
+            }] : []),
+            ...(selectedIds.length > 1 ? [{ label: 'Agrupar sin mover', icon: <Group />, shortcut: 'Ctrl+G', startsGroup: true, onSelect: () => toggleLayoutGroup(true) }] : []),
+            ...(isLayoutGroupSelected ? [{ label: 'Desagrupar', icon: <Ungroup />, shortcut: 'Ctrl+Shift+G', onSelect: () => toggleLayoutGroup(false) }] : []),
+            ...(canCreateIconRow ? [{ label: 'Crear fila automática de iconos', icon: <LayoutGrid />, onSelect: groupElements }] : []),
+            ...(activeEl?.type === 'icon_group' ? [{ label: 'Separar fila de iconos', icon: <Combine />, startsGroup: true, onSelect: ungroupElements }] : []),
+            { label: isSelectionLocked ? 'Desbloquear' : 'Bloquear', icon: isSelectionLocked ? <LockOpen /> : <Lock />, startsGroup: true, onSelect: () => toggleLock(selectedIds) },
+            { label: 'Eliminar', icon: <Trash2 />, shortcut: 'Supr', danger: true, onSelect: removeSelectedElements },
+        ]
+
+    /** Marco y manijas por encima de todo, para no alterar el orden visible de las capas. */
+    const renderSelectionFrame = (el: TemplateElement) => {
+        const handleClass = "pointer-events-auto absolute w-2.5 h-2.5 bg-white border border-blue-600 rounded-full"
+        const canResize = selectedIds.length === 1 && !el.locked && editingTextId !== el.id
         return (
-            <>
-                {/* Corners */}
-                <div className={`${handleClass} -top-1.5 -left-1.5 cursor-nwse-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'nw')} />
-                <div className={`${handleClass} -top-1.5 -right-1.5 cursor-nesw-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'ne')} />
-                <div className={`${handleClass} -bottom-1.5 -left-1.5 cursor-nesw-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'sw')} />
-                <div className={`${handleClass} -bottom-1.5 -right-1.5 cursor-nwse-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'se')} />
-                {/* Edges */}
-                <div className={`${handleClass} top-1/2 -left-1.5 -translate-y-1/2 cursor-ew-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'w')} />
-                <div className={`${handleClass} top-1/2 -right-1.5 -translate-y-1/2 cursor-ew-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'e')} />
-                <div className={`${handleClass} left-1/2 -top-1.5 -translate-x-1/2 cursor-ns-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'n')} />
-                <div className={`${handleClass} left-1/2 -bottom-1.5 -translate-x-1/2 cursor-ns-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 's')} />
-            </>
+            <div
+                key={`frame-${el.id}`}
+                data-reference={activeReferenceId === el.id || undefined}
+                className={cn('pointer-events-none absolute z-20', activeReferenceId === el.id ? 'ring-[3px]' : 'ring-1', el.locked ? 'ring-amber-500' : 'ring-blue-500')}
+                style={{ left: el.x, top: el.y, width: el.width, height: el.height }}
+            >
+                {canResize && (
+                    <>
+                        <div className={`${handleClass} -top-1.5 -left-1.5 cursor-nwse-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'nw')} />
+                        <div className={`${handleClass} -top-1.5 -right-1.5 cursor-nesw-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'ne')} />
+                        <div className={`${handleClass} -bottom-1.5 -left-1.5 cursor-nesw-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'sw')} />
+                        <div className={`${handleClass} -bottom-1.5 -right-1.5 cursor-nwse-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'se')} />
+                        <div className={`${handleClass} top-1/2 -left-1.5 -translate-y-1/2 cursor-ew-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'w')} />
+                        <div className={`${handleClass} top-1/2 -right-1.5 -translate-y-1/2 cursor-ew-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'e')} />
+                        <div className={`${handleClass} left-1/2 -top-1.5 -translate-x-1/2 cursor-ns-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 'n')} />
+                        <div className={`${handleClass} left-1/2 -bottom-1.5 -translate-x-1/2 cursor-ns-resize`} onMouseDown={(e) => handleResizeMouseDown(e, el.id, 's')} />
+                    </>
+                )}
+            </div>
         )
     }
 
+    const renderGuideLine = (line: SnapLine, key: string, className: string) => (
+        <div
+            key={key}
+            aria-hidden="true"
+            className={cn('pointer-events-none absolute', className)}
+            style={line.axis === 'x'
+                ? { left: line.position, top: 0, bottom: 0, borderLeftWidth: 1 }
+                : { top: line.position, left: 0, right: 0, borderTopWidth: 1 }}
+        />
+    )
+
     return (
-        <div className="flex-1 flex min-h-0 flex-col gap-4 overflow-y-auto xl:flex-row xl:overflow-hidden">
+        <div className="flex flex-col gap-2 xl:min-h-0 xl:flex-1 xl:flex-row xl:overflow-hidden">
             {/* Toolbar / Canvas Area */}
-            <div className="flex min-h-[28rem] min-w-0 flex-1 flex-col gap-3 overflow-hidden xl:min-h-0">
-                <div className="shrink-0 rounded-xl border bg-white p-3 shadow-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2" aria-label="Agregar elementos al lienzo">
-                        <Button variant="outline" size="sm" onClick={() => addElement('text')}>
-                            <Type className="h-4 w-4 mr-2" /> Texto
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => addElement('dynamic_text')}>
-                            <Box className="h-4 w-4 mr-2" /> Variable
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => addElement('image')}>
-                            <ImageIcon className="h-4 w-4 mr-2" /> Imagen/Logo
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => addElement('dynamic_image')}
-                            disabled={isCoreCatalog && catalogScope === 'family'}
-                            title={isCoreCatalog && catalogScope === 'family'
-                                ? 'Los iconos condicionales requieren atributos de referencia.'
-                                : 'Icono condicional que aparece o desaparece según el producto'}
-                        >
-                            <ImageIcon className="h-4 w-4 mr-2 text-indigo-500" /> Icono Variable
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => addElement('barcode')}
-                            disabled={isCoreCatalog && catalogScope !== 'sku'}
-                            title={isCoreCatalog && catalogScope !== 'sku' ? 'El código de barras solo está disponible para plantillas de SKU completo.' : undefined}
-                        >
-                            ||| Barcode
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => addElement('document_qr')} title="QR para documentos publicos relacionados o fijos">
-                            <QrCode className="h-4 w-4 mr-2" /> QR documento
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => addElement('dashed_line')}>
-                            <Minus className="h-4 w-4 mr-2" /> Línea
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => addElement('rectangle')}>
-                            <Box className="h-4 w-4 mr-2" /> Rectángulo
-                        </Button>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-2">
-                        <Button variant="ghost" size="icon" disabled={historyIndex <= 0} onClick={undo} title="Deshacer (Ctrl+Z)">
-                            <Undo2 className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" disabled={historyIndex >= history.length - 1} onClick={redo} title="Rehacer (Ctrl+Y)">
-                            <Redo2 className="h-4 w-4" />
-                        </Button>
-                        </div>
-
-                        {/* Alignment Tools (Visible when multiple elements are selected) */}
-                        {selectedIds.length > 1 && (
-                            <div className="flex max-w-full flex-wrap items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-1">
-                                <Button title="Alinear a la Izquierda" variant="ghost" size="icon-sm" onClick={() => alignElements('left')}><AlignHorizontalJustifyStart className="h-4 w-4 text-blue-600" /></Button>
-                                <Button title="Alinear al Centro Horizontal" variant="ghost" size="icon-sm" onClick={() => alignElements('center')}><AlignHorizontalJustifyCenter className="h-4 w-4 text-blue-600" /></Button>
-                                <Button title="Alinear a la Derecha" variant="ghost" size="icon-sm" onClick={() => alignElements('right')}><AlignRight className="h-4 w-4 text-blue-600" /></Button>
-                                <Button title="Alinear Arriba" variant="ghost" size="icon-sm" onClick={() => alignElements('top')}><AlignVerticalJustifyStart className="h-4 w-4 text-blue-600" /></Button>
-                                <Button title="Alinear al Centro Vertical" variant="ghost" size="icon-sm" onClick={() => alignElements('middle')}><AlignVerticalJustifyCenter className="h-4 w-4 text-blue-600" /></Button>
-                                <Button title="Alinear Abajo" variant="ghost" size="icon-sm" onClick={() => alignElements('bottom')}><AlignVerticalJustifyEnd className="h-4 w-4 text-blue-600" /></Button>
-                                {/* Distribute (requires 3+ elements) */}
-                                {selectedIds.length >= 3 && (
-                                    <>
-                                        <div className="w-px bg-slate-300 mx-0.5 self-stretch" />
-                                        <Button title="Distribuir uniformemente (Horizontal)" variant="ghost" size="icon-sm" onClick={() => distributeElements('horizontal')}>
-                                            <AlignHorizontalDistributeCenter className="h-4 w-4 text-indigo-500" />
-                                        </Button>
-                                        <Button title="Distribuir uniformemente (Vertical)" variant="ghost" size="icon-sm" onClick={() => distributeElements('vertical')}>
-                                            <AlignVerticalDistributeCenter className="h-4 w-4 text-indigo-500" />
-                                        </Button>
-                                    </>
-                                )}
-                            </div>
-                        )}
-
-                        {/* Alignment Workspace (Visible when 1 element is selected) */}
-                        {selectedIds.length === 1 && (
-                            <div className="flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-1">
-                                <Button title="Centrar Horizontalmente en Lienzo" variant="ghost" size="icon-sm" onClick={() => alignWorkspace('center_h')}><AlignHorizontalSpaceAround className="h-4 w-4" /></Button>
-                                <Button title="Centrar Verticalmente en Lienzo" variant="ghost" size="icon-sm" onClick={() => alignWorkspace('center_v')}><AlignVerticalSpaceAround className="h-4 w-4" /></Button>
-                            </div>
-                        )}
-
-                        {selectedIds.length > 0 && (
-                            <div className="flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-1">
-                                {selectedIds.length > 1 && elements.filter(e => selectedIds.includes(e.id)).every(e => e.type === 'image' || e.type === 'dynamic_image') && (
-                                    <Button title="Agrupar Iconos (Group)" variant="ghost" size="icon-sm" onClick={groupElements}><LayoutGrid className="h-4 w-4 text-orange-600" /></Button>
-                                )}
-                                {selectedIds.length === 1 && elements.find(e => e.id === selectedIds[0])?.type === 'icon_group' && (
-                                    <Button title="Desagrupar (Ungroup)" variant="ghost" size="icon-sm" onClick={ungroupElements}><Combine className="h-4 w-4 text-orange-600" /></Button>
-                                )}
-                                <Button title="Duplicar (Ctrl+C & Ctrl+V)" variant="ghost" size="icon-sm" onClick={duplicateSelectedElements}><Copy className="h-4 w-4 text-green-600" /></Button>
-                                <Button title="Eliminar (Supr)" variant="ghost" size="icon-sm" onClick={removeSelectedElements}><Trash2 className="h-4 w-4 text-red-600" /></Button>
-                            </div>
-                        )}
-
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                        <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() => zoomCanvasBy(-CANVAS_ZOOM_STEP)}
-                                disabled={!canZoomOut}
-                                title="Alejar lienzo"
+            <div className="flex min-w-0 flex-col gap-2 xl:min-h-0 xl:flex-1 xl:overflow-hidden">
+                <div className="shrink-0 rounded-lg border bg-white shadow-sm">
+                    <div className="flex flex-wrap items-center gap-0.5 px-1.5 py-1">
+                        <div className="flex items-center gap-0.5" role="toolbar" aria-label="Agregar elementos al lienzo">
+                            <IconButton label="Agregar texto" onClick={() => addElement('text')}><Type /></IconButton>
+                            <IconButton label="Agregar variable" onClick={() => addElement('dynamic_text')}><Braces /></IconButton>
+                            <IconButton label="Agregar imagen o logo" onClick={() => addElement('image')}><ImageIcon /></IconButton>
+                            <IconButton
+                                label={isCoreCatalog && catalogScope === 'family'
+                                    ? 'Los iconos condicionales requieren atributos de referencia.'
+                                    : 'Agregar icono variable: aparece o desaparece según el producto'}
+                                onClick={() => addElement('dynamic_image')}
+                                disabled={isCoreCatalog && catalogScope === 'family'}
                             >
-                                <ZoomOut className="h-4 w-4" />
-                            </Button>
+                                <ImagePlay />
+                            </IconButton>
+                            <IconButton
+                                label={isCoreCatalog && catalogScope !== 'sku'
+                                    ? 'El código de barras solo está disponible para plantillas de SKU completo.'
+                                    : 'Agregar código de barras'}
+                                onClick={() => addElement('barcode')}
+                                disabled={isCoreCatalog && catalogScope !== 'sku'}
+                            >
+                                <Barcode />
+                            </IconButton>
+                            <IconButton label="Agregar QR de documentos públicos" onClick={() => addElement('document_qr')}><QrCode /></IconButton>
+                            <IconButton label="Agregar línea" onClick={() => addElement('dashed_line')}><Minus /></IconButton>
+                            <IconButton label="Agregar rectángulo" onClick={() => addElement('rectangle')}><Square /></IconButton>
+                        </div>
+                        <ToolDivider />
+                        <IconButton label="Deshacer (Ctrl+Z)" disabled={!canUndo} onClick={undo}><Undo2 /></IconButton>
+                        <IconButton label="Rehacer (Ctrl+Y)" disabled={!canRedo} onClick={redo}><Redo2 /></IconButton>
+
+                        <div className="ml-auto flex flex-wrap items-center gap-0.5">
+                            <IconButton label="Alejar lienzo" disabled={!canZoomOut} onClick={() => zoomCanvasBy(-CANVAS_ZOOM_STEP)}><ZoomOut /></IconButton>
                             <button
                                 type="button"
                                 onClick={() => updateCanvasZoom(1)}
-                                className="min-w-12 rounded-md px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-white hover:text-slate-900"
+                                className="h-7 min-w-10 rounded-md px-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
                                 title="Volver a 100%"
                             >
                                 {zoomPercent}%
                             </button>
+                            <IconButton label="Acercar lienzo" disabled={!canZoomIn} onClick={() => zoomCanvasBy(CANVAS_ZOOM_STEP)}><ZoomIn /></IconButton>
+                            <IconButton label="Ajustar hoja al área visible" onClick={fitCanvasToWorkbench}><Maximize /></IconButton>
+                            <GuidesPopover guides={guides} widthMm={template.width_mm} heightMm={template.height_mm} onChange={updateGuides} />
+                            <IconButton label={isPanelOpen ? 'Ocultar propiedades' : 'Mostrar propiedades'} active={isPanelOpen} onClick={() => setIsPanelOpen(prev => !prev)}><PanelRight /></IconButton>
+                            <ToolDivider />
+                            <IconButton label={isPreviewMode ? 'Salir de la vista previa' : 'Vista previa con un producto'} active={isPreviewMode} onClick={handleTogglePreview}>
+                                {isPreviewMode ? <EyeOff /> : <Eye />}
+                            </IconButton>
                             <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() => zoomCanvasBy(CANVAS_ZOOM_STEP)}
-                                disabled={!canZoomIn}
-                                title="Acercar lienzo"
+                                size="xs"
+                                title={isModified ? 'Guardar cambios' : 'No hay cambios por guardar'}
+                                onClick={handleSave}
+                                disabled={isSaving || !isModified || (isCoreCatalog && scopeValidationIssues.length > 0)}
                             >
-                                <ZoomIn className="h-4 w-4" />
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={fitCanvasToWorkbench}
-                                title="Ajustar hoja al area visible"
-                                className="h-8 px-2 text-xs"
-                            >
-                                Ajustar
-                            </Button>
-                            <Button
-                                variant={showPrintGuides ? 'secondary' : 'ghost'}
-                                size="sm"
-                                onClick={() => setShowPrintGuides(prev => !prev)}
-                                title={`Mostrar u ocultar guia segura de impresion (${PRINT_SAFE_MARGIN_MM} mm)`}
-                                className="h-8 px-2 text-xs"
-                            >
-                                <Ruler className="mr-1.5 h-3.5 w-3.5" />
-                                Guia
-                            </Button>
-                        </div>
-                        <div className="ml-auto flex shrink-0 items-center gap-2">
-                            <Button variant={isPreviewMode ? 'default' : 'secondary'} className={isPreviewMode ? 'bg-indigo-600 hover:bg-indigo-700' : ''} onClick={handleTogglePreview}>
-                                {isPreviewMode ? <EyeOff className="mr-2 h-4 w-4" /> : <Eye className="mr-2 h-4 w-4" />}
-                                {isPreviewMode ? 'Salir de Preview' : 'Live Preview'}
-                            </Button>
-                            <Button onClick={handleSave} disabled={isSaving || !isModified || (isCoreCatalog && scopeValidationIssues.length > 0)}>
-                                {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                                {isModified ? '* Guardar Cambios' : 'Guardar Plantilla'}
+                                {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
+                                Guardar
                             </Button>
                         </div>
                     </div>
+
+                    <div className="flex min-h-9 flex-wrap items-center gap-0.5 border-t border-slate-100 px-1.5 py-1">
+                        {textFormat && (
+                            <>
+                                <TextFormatBar
+                                    format={textFormat}
+                                    weights={FONT_WEIGHT_OPTIONS}
+                                    onFormat={applyTextFormat}
+                                    onClear={clearTextFormat}
+                                    showUnderline={firstSelectedText?.type === 'text'}
+                                    variableOptions={editingTextId ? variableOptions : undefined}
+                                    onInsertVariable={key => richTextRef.current?.insertVariable(key)}
+                                />
+                                {!editingTextId && <ToolDivider />}
+                            </>
+                        )}
+                        {selectedIds.length === 1 && !editingTextId && (
+                            <>
+                                <IconButton label="Centrar horizontalmente en el lienzo" onClick={() => alignWorkspace('center_h')}><AlignHorizontalSpaceAround /></IconButton>
+                                <IconButton label="Centrar verticalmente en el lienzo" onClick={() => alignWorkspace('center_v')}><AlignVerticalSpaceAround /></IconButton>
+                            </>
+                        )}
+                        {selectedIds.length > 1 && (
+                            <>
+                                <IconButton label={`Alinear bordes izquierdos${alignSuffix}`} onClick={() => alignSelection('left')}><AlignHorizontalJustifyStart /></IconButton>
+                                <IconButton label={`Alinear centros en horizontal${alignSuffix}`} onClick={() => alignSelection('center')}><AlignHorizontalJustifyCenter /></IconButton>
+                                <IconButton label={`Alinear bordes derechos${alignSuffix}`} onClick={() => alignSelection('right')}><AlignHorizontalJustifyEnd /></IconButton>
+                                <IconButton label={`Alinear bordes superiores${alignSuffix}`} onClick={() => alignSelection('top')}><AlignVerticalJustifyStart /></IconButton>
+                                <IconButton label={`Alinear centros en vertical${alignSuffix}`} onClick={() => alignSelection('middle')}><AlignVerticalJustifyCenter /></IconButton>
+                                <IconButton label={`Alinear bordes inferiores${alignSuffix}`} onClick={() => alignSelection('bottom')}><AlignVerticalJustifyEnd /></IconButton>
+                                <IconButton label="Distribuir en horizontal (3 o más)" disabled={selectedIds.length < 3} onClick={() => distributeSelection('x')}><AlignHorizontalDistributeCenter /></IconButton>
+                                <IconButton label="Distribuir en vertical (3 o más)" disabled={selectedIds.length < 3} onClick={() => distributeSelection('y')}><AlignVerticalDistributeCenter /></IconButton>
+                                <ToolDivider />
+                                {isLayoutGroupSelected
+                                    ? <IconButton label="Desagrupar (Ctrl+Shift+G)" onClick={() => toggleLayoutGroup(false)}><Ungroup /></IconButton>
+                                    : <IconButton label="Agrupar sin mover (Ctrl+G)" onClick={() => toggleLayoutGroup(true)}><Group /></IconButton>}
+                                {canCreateIconRow && (
+                                    <IconButton label="Crear fila automática: acomoda los iconos uno al lado del otro" onClick={groupElements}><LayoutGrid /></IconButton>
+                                )}
+                            </>
+                        )}
+                        {selectedIds.length > 0 && !editingTextId && (
+                            <>
+                                {activeEl?.type === 'icon_group' && (
+                                    <IconButton label="Separar fila de iconos" onClick={ungroupElements}><Combine /></IconButton>
+                                )}
+                                <IconButton label={isSelectionLocked ? 'Desbloquear' : 'Bloquear'} active={isSelectionLocked} onClick={() => toggleLock(selectedIds)}>
+                                    {isSelectionLocked ? <Lock /> : <LockOpen />}
+                                </IconButton>
+                                <IconButton label="Duplicar (Ctrl+D)" onClick={duplicateSelectedElements}><Copy /></IconButton>
+                                <IconButton label="Eliminar (Supr)" className="text-red-600 hover:text-red-700" onClick={removeSelectedElements}><Trash2 /></IconButton>
+                            </>
+                        )}
+                    </div>
                 </div>
+
+                <MinimumFontNotice />
 
                 {/* Secondary Preview Toolbar — Dedicated space for navigation controls */}
                 {isPreviewMode && (
-                    <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-indigo-100/50 bg-indigo-50/50 p-2 shadow-sm animate-in fade-in slide-in-from-top-2 duration-300">
-                        <div className="mr-1 flex shrink-0 items-center gap-2 border-r border-indigo-100 pr-3">
-                            <Eye className="h-3.5 w-3.5 text-indigo-500" />
-                            <span className="whitespace-nowrap text-[10px] font-bold uppercase tracking-widest text-indigo-400">Navegación de Preview</span>
-                        </div>
-                        
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-indigo-100/50 bg-indigo-50/50 px-1.5 py-1 shadow-sm">
                         <Button
                             variant="ghost"
                             size="sm"
-                            onClick={handleBasePreview}
+                            onClick={handleLongestPreview}
                             disabled={isLoadingRandom}
-                            title="Volver al producto con el nombre más largo (Caso de Estrés)"
-                            className="h-8 shrink-0 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-100/50 hover:text-indigo-700"
+                            title="Mezcla el valor más largo de cada variable y todos los iconos posibles"
+                            className="h-7 shrink-0 px-2 text-xs font-medium"
                         >
-                            <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                            Caso Base (Nombre Largo)
+                            <Maximize className="mr-1.5 h-3.5 w-3.5" />
+                            Variables más largas
                         </Button>
 
                         <Button
@@ -3116,16 +2228,16 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                             onClick={handleRandomPreview}
                             disabled={isLoadingRandom}
                             title="Cargar un producto aleatorio en el preview"
-                            className="h-8 shrink-0 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-100/50 hover:text-indigo-700"
+                            className="h-7 shrink-0 px-2 text-xs font-medium"
                         >
                             {isLoadingRandom
                                 ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                                 : <Shuffle className="mr-1.5 h-3.5 w-3.5" />}
-                            Producto Aleatorio
+                            Aleatorio
                         </Button>
 
                         {isCoreCatalog && (
-                            <div className="relative min-w-[17rem] flex-1 basis-[22rem]">
+                            <div className="relative w-full min-w-0 flex-1 basis-full sm:min-w-[14rem] sm:basis-[18rem]">
                                 <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-indigo-400" />
                                 <Input
                                     type="search"
@@ -3149,7 +2261,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                     }}
                                     placeholder={`Buscar ${getCatalogScopeLabel(catalogScope).toLowerCase()} por código o nombre...`}
                                     aria-label={`Buscar ${getCatalogScopeLabel(catalogScope).toLowerCase()} por código o nombre para la previsualización`}
-                                    className="h-8 w-full border-indigo-200 bg-white pl-8 pr-8 text-xs shadow-none"
+                                    className="h-7 w-full border-indigo-200 bg-white pl-8 pr-8 text-xs shadow-none"
                                 />
                                 {isSearchingPreview || isLoadingSelectedPreview ? (
                                     <Loader2 className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-indigo-500" />
@@ -3194,37 +2306,44 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                             </div>
                         )}
 
-                        <span className="ml-auto hidden min-[1600px]:block text-[10px] italic text-indigo-300">
-                            Visualizando: {typeof previewData?.final_name_es === 'string' ? previewData.final_name_es : 'Cargando...'}
-                        </span>
+                        {isCompositePreview ? (
+                            <span className="ml-auto text-[11px] font-medium text-amber-700">Mezcla de productos, no es un producto real</span>
+                        ) : (
+                            <span className={cn('ml-auto text-[10px] italic text-indigo-300', previewData && 'hidden min-[1600px]:block')}>
+                                Visualizando: {typeof previewData?.final_name_es === 'string' ? previewData.final_name_es : 'Cargando...'}
+                            </span>
+                        )}
                     </div>
                 )}
 
                 {/* The Canvas Area */}
                 <div
                     ref={workbenchRef}
-                    className="min-h-0 flex-1 overflow-auto rounded-xl border bg-slate-100 shadow-inner"
+                    className="h-[55dvh] min-h-72 overflow-auto overscroll-contain rounded-lg border bg-slate-100 shadow-inner xl:h-auto xl:min-h-0 xl:flex-1"
                 >
                     <div
-                        className="min-h-full p-8 flex items-start justify-center"
+                        onMouseDown={handleWorkbenchMouseDown}
+                        className="min-h-full p-8 flex select-none items-start justify-center"
                         style={{ minWidth: scaledCanvasWidth + WORKBENCH_PADDING_PX * 2 }}
                     >
                         <div
                             style={{ width: scaledCanvasWidth, height: scaledCanvasHeight }}
-                            className="shrink-0"
+                            className="relative shrink-0"
                         >
+                            <div ref={marqueeRef} aria-hidden="true" className="pointer-events-none absolute z-40 hidden border border-blue-500 bg-blue-500/10" />
                             <div
                                 ref={canvasRef}
-                                onMouseDown={handleCanvasClick}
+                                onContextMenu={handleContextMenu}
+                                translate="no"
                                 style={{
                                     width: CANVAS_WIDTH,
                                     height: CANVAS_HEIGHT,
                                     transform: `scale(${canvasZoom})`,
                                     transformOrigin: 'top left',
                                 }}
-                                className="bg-white shadow-xl relative ring-1 ring-slate-200 select-none overflow-hidden"
+                                className="notranslate bg-white shadow-xl relative ring-1 ring-slate-200 select-none overflow-hidden"
                             >
-                        {showPrintGuides && (
+                        {guides.visible && guides.marginMm > 0 && (
                             <div
                                 aria-hidden="true"
                                 className="pointer-events-none absolute z-0 border border-dashed border-indigo-400/80 bg-indigo-50/10"
@@ -3236,12 +2355,12 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 }}
                             >
                                 <span className="absolute -top-5 left-0 rounded bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-indigo-500">
-                                    margen seguro {PRINT_SAFE_MARGIN_MM} mm
+                                    margen seguro {guides.marginMm} mm
                                 </span>
                             </div>
                         )}
                         {/* Render elements */}
-                        {elements?.filter(e => !e.groupId).map((el) => {
+                        {canvasElements.filter(e => !e.groupId).map((el) => {
                             const isSelected = selectedIds.includes(el.id);
 
                             const renderElementInner = (childEl: TemplateElement) => (
@@ -3338,6 +2457,33 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                     {/* Text types */}
                                     {(childEl.type === 'dynamic_text' || childEl.type === 'text') && (
                                         <div style={{ position: 'absolute', left: '50%', top: '50%', width: childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.height : childEl.width, height: childEl.textRotation === 90 || childEl.textRotation === 270 ? childEl.width : childEl.height, transform: `translate(-50%, -50%) rotate(${childEl.textRotation || 0}deg)` }}>
+                                        {editingTextId === childEl.id ? (
+                                            <div
+                                                className={`flex h-full w-full cursor-text select-text flex-col ${childEl.verticalAlign === 'top' ? 'justify-start' : childEl.verticalAlign === 'bottom' ? 'justify-end' : 'justify-center'}`}
+                                                onMouseDown={e => e.stopPropagation()}
+                                                onDoubleClick={e => e.stopPropagation()}
+                                            >
+                                                <RichTextSurface
+                                                    handleRef={richTextRef}
+                                                    content={childEl.content || ''}
+                                                    base={getElementTextFormat(childEl)}
+                                                    onChange={updateEditingText}
+                                                    onFormatChange={setEditingFormat}
+                                                    onFinish={finishTextEditing}
+                                                    autoFocus
+                                                    ariaLabel="Texto del elemento"
+                                                    style={{
+                                                        textAlign: childEl.textAlign || 'left',
+                                                        width: '100%',
+                                                        wordBreak: 'break-word',
+                                                        whiteSpace: 'pre-wrap',
+                                                        padding: '0 2px',
+                                                        lineHeight: childEl.lineHeight || 1.2,
+                                                        letterSpacing: childEl.letterSpacing ? `${childEl.letterSpacing}em` : undefined,
+                                                    }}
+                                                />
+                                            </div>
+                                        ) : (
                                         <OverflowText
                                             textAlign={childEl.textAlign}
                                             verticalAlign={childEl.verticalAlign}
@@ -3353,6 +2499,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             isPreviewMode={isPreviewMode}
                                             previewData={previewData}
                                         />
+                                        )}
                                         </div>
                                     )}
                                 </>
@@ -3362,7 +2509,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 <div
                                     key={el.id}
                                     onMouseDown={(e) => handleMouseDownOnElement(e, el.id)}
-                                    className={`absolute flex items-center justify-center cursor-move shadow-sm ${isSelected ? 'ring-1 ring-blue-500 z-10' : 'hover:ring-1 hover:ring-blue-300 border border-transparent hover:border-dashed hover:border-gray-400'}`}
+                                    onDoubleClick={() => handleElementDoubleClick(el)}
+                                    className={`absolute flex items-center justify-center ${el.locked ? 'cursor-default' : 'cursor-move'} ${isSelected ? '' : 'hover:ring-1 hover:ring-blue-300'}`}
                                     style={{
                                         left: el.x,
                                         top: el.y,
@@ -3379,7 +2527,6 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                         textTransform: resolveCssTextTransform(el.textTransform)
                                     }}
                                 >
-                                    {renderResizeHandles(el)}
                                     {el.type === 'icon_group' && !isPreviewMode && elements.filter(c => c.groupId === el.id).length === 0 && (
                                         <span className="text-indigo-400 text-[10px] absolute -top-4 pointer-events-none bg-white px-1 leading-none rounded">Grupo Vacío</span>
                                     )}
@@ -3394,7 +2541,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                                 alignItems: 'center'
                                             }}
                                         >
-                                            {elements.filter(child => child.groupId === el.id).map(child => {
+                                            {canvasElements.filter(child => child.groupId === el.id).map(child => {
                                                 const isChildSelected = selectedIds.includes(child.id);
                                                 // Pre-calculate URL to force dropping non-rendered content in flex container correctly
                                                 const iconUrl = child.type === 'dynamic_image' && isPreviewMode ? enrichedData?.[`${child.dataField}_url`] : true;
@@ -3421,69 +2568,65 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 </div>
                             )
                         })}
+                        {selectedElements.filter(el => !el.groupId).map(renderSelectionFrame)}
+                        {guides.visible && guides.custom.map(guide => renderGuideLine(
+                            { axis: guide.axis, position: guide.positionMm * PIXELS_PER_MM }, guide.id, 'z-10 border-dashed border-teal-500/70',
+                        ))}
+                        {snapLines.map((line, index) => renderGuideLine(line, `snap-${index}`, 'z-30 border-pink-500'))}
                             </div>
                         </div>
                     </div>
                 </div>
+                {contextMenu && <CanvasContextMenu position={contextMenu} actions={contextActions} onClose={closeContextMenu} />}
             </div>
 
             {/* Properties Panel */}
-            <div className="flex w-full shrink-0 flex-col xl:h-full xl:w-[clamp(20rem,23vw,25rem)]">
-                <Card className="flex min-h-[32rem] flex-1 flex-col overflow-hidden bg-slate-50/50 shadow-inner xl:min-h-0">
-                    <div className="shrink-0 border-b border-slate-200 bg-white/50 p-4 backdrop-blur-sm">
-                        <h3 className="font-bold text-slate-800 flex items-center gap-2">
-                            <Box className="h-4 w-4 text-indigo-500" />
-                            Propiedades
-                        </h3>
-                        <div className="mt-3 flex items-center justify-between gap-2">
-                            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-1">
-                                <button
-                                    type="button"
-                                    className={cn(
-                                        "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors",
-                                        propertiesPanelTab === 'element'
-                                            ? "bg-white text-indigo-700 shadow-sm"
-                                            : "text-slate-500 hover:text-slate-700"
-                                    )}
-                                    onClick={() => setPropertiesPanelTab('element')}
-                                >
-                                    <Box className="h-3.5 w-3.5" />
-                                    Elemento
-                                </button>
-                                <button
-                                    type="button"
-                                    className={cn(
-                                        "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors",
-                                        propertiesPanelTab === 'template'
-                                            ? "bg-white text-indigo-700 shadow-sm"
-                                            : "text-slate-500 hover:text-slate-700"
-                                    )}
-                                    onClick={() => setPropertiesPanelTab('template')}
-                                >
-                                    <FileEdit className="h-3.5 w-3.5" />
-                                    Plantilla
-                                </button>
-                            </div>
-                            {selectedIds.length > 1 && (
-                                <span className="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold text-[10px]">
-                                    {selectedIds.length} ítems
-                                </span>
-                            )}
-                        </div>
+            <div className={cn('flex w-full shrink-0 flex-col xl:h-full xl:w-64', !isPanelOpen && 'hidden')}>
+                <Card className="flex flex-1 flex-col gap-0 overflow-hidden rounded-lg bg-slate-50/50 py-0 shadow-sm xl:min-h-0">
+                    <div className="flex shrink-0 items-center gap-0.5 border-b border-slate-200 bg-white p-1" role="tablist" aria-label="Propiedades">
+                        {([
+                            { tab: 'element', label: 'Elemento', icon: <Box /> },
+                            { tab: 'template', label: 'Plantilla', icon: <FileEdit /> },
+                            { tab: 'layers', label: 'Capas', icon: <Layers /> },
+                        ] as const).map(({ tab, label, icon }) => (
+                            <button
+                                key={tab}
+                                type="button"
+                                role="tab"
+                                aria-selected={propertiesPanelTab === tab}
+                                className={cn(
+                                    'flex h-7 flex-1 items-center justify-center gap-1 rounded-md text-[11px] font-semibold [&_svg]:size-3.5',
+                                    propertiesPanelTab === tab ? 'bg-indigo-100 text-indigo-700' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700',
+                                )}
+                                onClick={() => setPropertiesPanelTab(tab)}
+                            >
+                                {icon}
+                                {label}
+                            </button>
+                        ))}
                     </div>
 
-                    <div className="flex-1 overflow-y-auto p-4 pb-10 custom-scrollbar">
-                    {propertiesPanelTab === 'element' ? (
+                    <div className="p-2.5 pb-8 custom-scrollbar xl:flex-1 xl:overflow-y-auto">
+                    {propertiesPanelTab === 'layers' ? (
+                        <LayersPanel
+                            elements={elements}
+                            selectedIds={selectedIds}
+                            imageNames={new Map(assets.map(asset => [String(asset.id), String(asset.name || '')]))}
+                            onSelect={(id, event) => {
+                                if (!event.shiftKey && !event.ctrlKey) setSelectedIds([id])
+                                else setSelectedIds(prev => prev.includes(id) ? prev.filter(selectedId => selectedId !== id) : [...prev, id])
+                            }}
+                            onMove={(id, move) => moveSelectedLayers(move, [id])}
+                            onToggleLock={id => toggleLock([id])}
+                        />
+                    ) : propertiesPanelTab === 'element' ? (
                         activeEl ? (
-                        <div className="flex flex-col gap-4">
-                            <div>
-                                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Tipo de Elemento</Label>
-                                <Input value={activeEl.type.replace('_', ' ').toUpperCase()} disabled className="bg-muted text-xs font-semibold shadow-none border-transparent" />
-                            </div>
+                        <div className="flex flex-col gap-3">
+                            <p className="text-xs font-semibold text-slate-700">{getLayerTypeLabel(activeEl.type)}</p>
 
                             {/* Required Field Toggle */}
                             {(activeEl.type === 'text' || activeEl.type === 'dynamic_text' || activeEl.type === 'image' || activeEl.type === 'barcode' || activeEl.type === 'document_qr') && (
-                                <div className="flex items-center space-x-2 bg-slate-100 p-2 rounded-md border border-slate-200">
+                                <div className="flex items-center gap-2" title="Bloquea la exportación si está vacío">
                                     <input 
                                         type="checkbox" 
                                         id="required-toggle"
@@ -3491,24 +2634,32 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                         onChange={(e) => updateSelectedElements({ required: e.target.checked })}
                                         className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                                     />
-                                    <Label htmlFor="required-toggle" className="text-xs font-bold text-slate-700 cursor-pointer">
-                                        Campo Obligatorio (Bloquea Exportación si está vacío)
+                                    <Label htmlFor="required-toggle" className="text-xs text-slate-700 cursor-pointer">
+                                        Campo obligatorio
                                     </Label>
                                     {/* Barcode-specific settings live under the barcode element properties, not here. */}
                                 </div>
                             )}
 
-                            {(activeEl.type === 'text' || activeEl.type === 'dynamic_text') && (
-                                <div className="grid gap-2">
-                                    <Label htmlFor="text-color" className="text-xs font-semibold text-slate-700">Color del texto</Label>
-                                    <div className="flex items-center gap-3">
-                                        <input id="text-color" type="color"
+                            <VisibilityRuleEditor
+                                key={activeEl.id}
+                                rule={activeEl.visibleWhen}
+                                variableOptions={variableOptions}
+                                loadValues={field => getTemplateVariableValues(previewSource, field)}
+                                onChange={visibleWhen => updateSelectedElements({ visibleWhen })}
+                            />
+
+                            {isTextElement(activeEl) && (
+                                <label className="flex items-center justify-between gap-2 text-xs text-slate-700">
+                                    Color del texto
+                                    <span className="flex items-center gap-2">
+                                        <span className="font-mono text-[11px] text-slate-500">{activeEl.color || '#000000'}</span>
+                                        <input type="color"
                                             value={/^#[0-9a-f]{6}$/i.test(activeEl.color || '') ? activeEl.color : '#000000'}
                                             onChange={event => updateSelectedElements({ color: event.target.value })}
-                                            className="h-10 w-14 cursor-pointer rounded border border-slate-200 bg-white p-1" />
-                                        <span className="font-mono text-sm text-slate-600">{activeEl.color || '#000000'}</span>
-                                    </div>
-                                </div>
+                                            className="h-7 w-9 cursor-pointer rounded border border-slate-200 bg-white p-0.5" />
+                                    </span>
+                                </label>
                             )}
 
                             {activeEl.type === 'icon_group' && (
@@ -3575,18 +2726,10 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 </div>
                             )}
 
-                            {activeEl.type === 'text' && (
-                                <div>
-                                    <Label className="text-xs text-slate-700 font-semibold mb-1 block">Contenido del texto libre</Label>
-                                    <RichTextEditor 
-                                        content={activeEl.content || ''}
-                                        onChange={(val) => updateSelectedElements({ content: val })}
-                                        isExternalDataSource={isExternalDataSource}
-                                        datasetSchema={datasetSchema}
-                                        variableGroups={templateVariableGroups}
-                                    />
-                                    <span className="text-[10px] text-gray-500 mt-1 block">Puedes seleccionar una palabra y usar los botones para ponerla en <b>Negrita</b>, <i>Cursiva</i>, etc.</span>
-                                </div>
+                            {activeEl.type === 'text' && editingTextId !== activeEl.id && (
+                                <Button type="button" variant="outline" size="xs" className="w-full" disabled={activeEl.locked} onClick={() => startTextEditing(activeEl.id)}>
+                                    <Pencil /> Editar en el lienzo
+                                </Button>
                             )}
 
                             {activeEl.type === 'image' && (
@@ -3669,7 +2812,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                     <div>
                                         <Label className="text-xs text-slate-700 font-semibold mb-1 block">Caption (texto debajo del icono)</Label>
                                         <CaptionEditor
-                                            content={activeEl.caption || ''}
+                                            key={activeEl.id}
+                                            element={activeEl}
                                             onChange={(val) => updateSelectedElements({ caption: val })}
                                         />
                                         <p className="text-[10px] text-slate-400 mt-1">
@@ -4150,13 +3294,20 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                 </div>
                             )}
 
-                            {(activeEl.type === 'text' || activeEl.type === 'dynamic_text') && (
-                                <div className="space-y-4 border-t pt-4 border-slate-200">
-                                    <Label className="font-semibold text-xs text-muted-foreground uppercase flex items-center">Texto y Alineación</Label>
+                            {isTextElement(activeEl) && (
+                                <div className="space-y-2 border-t border-slate-200 pt-3 text-xs text-slate-700">
+                                    <div className="flex items-center justify-between gap-2">
+                                        Posición vertical
+                                        <span className="flex">
+                                            <IconButton label="Arriba" active={activeEl.verticalAlign === 'top'} onClick={() => updateSelectedElements({ verticalAlign: 'top' })}><AlignVerticalJustifyStart /></IconButton>
+                                            <IconButton label="Centro" active={!activeEl.verticalAlign || activeEl.verticalAlign === 'middle'} onClick={() => updateSelectedElements({ verticalAlign: 'middle' })}><AlignVerticalJustifyCenter /></IconButton>
+                                            <IconButton label="Abajo" active={activeEl.verticalAlign === 'bottom'} onClick={() => updateSelectedElements({ verticalAlign: 'bottom' })}><AlignVerticalJustifyEnd /></IconButton>
+                                        </span>
+                                    </div>
 
-                                    <label className="block space-y-1 text-xs">
-                                        <span>Rotación del texto</span>
-                                        <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2"
+                                    <label className="flex items-center justify-between gap-2">
+                                        Rotación
+                                        <select className="h-7 w-32 rounded-md border border-slate-200 bg-white px-1.5"
                                             value={activeEl.textRotation || 0}
                                             onChange={e => {
                                                 const rotation = Number(e.target.value) as 0 | 90 | 180 | 270
@@ -4171,10 +3322,23 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                         </select>
                                     </label>
 
+                                    <label className="flex items-center justify-between gap-2">
+                                        Mayúsculas
+                                        <select className="h-7 w-32 rounded-md border border-slate-200 bg-white px-1.5"
+                                            value={activeEl.textTransform || 'none'}
+                                            onChange={(e) => updateSelectedElements({ textTransform: e.target.value as TemplateElement['textTransform'] })}>
+                                            <option value="none">Normal</option>
+                                            <option value="uppercase">MAYÚSCULAS</option>
+                                            <option value="lowercase">minúsculas</option>
+                                            <option value="capitalize">Tipo Título</option>
+                                            <option value="sentence">Mayuscula inicial tecnica</option>
+                                        </select>
+                                    </label>
+
                                     {secondaryFontFamily && (
-                                        <label className="block space-y-1 text-xs">
-                                            <span>Fuente del cuadro</span>
-                                            <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2"
+                                        <label className="flex items-center justify-between gap-2">
+                                            Fuente
+                                            <select className="h-7 w-32 rounded-md border border-slate-200 bg-white px-1.5"
                                                 value={activeEl.textFontFamily ? secondaryFontFamily : ''}
                                                 onChange={e => updateSelectedElements({ textFontFamily: getRegisteredTemplateFont(e.target.value) })}>
                                                 <option value="">{templateFontLabel} (principal)</option>
@@ -4182,139 +3346,30 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                                             </select>
                                         </label>
                                     )}
-
-
-                                    <div className="grid grid-cols-1 gap-3 min-[1600px]:grid-cols-2">
-                                        <div>
-                                            <Label className="text-[11px] mb-1 block">Alineación Horizontal</Label>
-                                            <div className="flex gap-1 bg-slate-100 p-1 rounded-md border border-slate-200">
-                                                <Button 
-                                                    title="Izquierda"
-                                                    size="icon" 
-                                                    variant={activeEl.textAlign === 'left' ? 'default' : 'ghost'} 
-                                                    className={cn("h-7 flex-1 shadow-none transition-all", activeEl.textAlign === 'left' ? "bg-white text-indigo-600 shadow-sm hover:bg-white" : "text-slate-500 hover:bg-slate-200")} 
-                                                    onClick={() => updateSelectedElements({ textAlign: 'left' })}
-                                                >
-                                                    <AlignLeft className="h-4 w-4" />
-                                                </Button>
-                                                <Button 
-                                                    title="Centro"
-                                                    size="icon" 
-                                                    variant={activeEl.textAlign === 'center' ? 'default' : 'ghost'} 
-                                                    className={cn("h-7 flex-1 shadow-none transition-all", activeEl.textAlign === 'center' ? "bg-white text-indigo-600 shadow-sm hover:bg-white" : "text-slate-500 hover:bg-slate-200")} 
-                                                    onClick={() => updateSelectedElements({ textAlign: 'center' })}
-                                                >
-                                                    <AlignCenter className="h-4 w-4" />
-                                                </Button>
-                                                <Button 
-                                                    title="Derecha"
-                                                    size="icon" 
-                                                    variant={activeEl.textAlign === 'right' ? 'default' : 'ghost'} 
-                                                    className={cn("h-7 flex-1 shadow-none transition-all", activeEl.textAlign === 'right' ? "bg-white text-indigo-600 shadow-sm hover:bg-white" : "text-slate-500 hover:bg-slate-200")} 
-                                                    onClick={() => updateSelectedElements({ textAlign: 'right' })}
-                                                >
-                                                    <AlignRight className="h-4 w-4" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <Label className="text-[11px] mb-1 block">Alineación Vertical</Label>
-                                            <div className="flex gap-1 bg-slate-100 p-1 rounded-md border border-slate-200">
-                                                <Button 
-                                                    title="Arriba"
-                                                    size="icon" 
-                                                    variant={activeEl.verticalAlign === 'top' ? 'default' : 'ghost'} 
-                                                    className={cn("h-7 flex-1 shadow-none transition-all", activeEl.verticalAlign === 'top' ? "bg-white text-indigo-600 shadow-sm hover:bg-white" : "text-slate-500 hover:bg-slate-200")} 
-                                                    onClick={() => updateSelectedElements({ verticalAlign: 'top' })}
-                                                >
-                                                    <AlignVerticalJustifyStart className="h-4 w-4" />
-                                                </Button>
-                                                <Button 
-                                                    title="Centro"
-                                                    size="icon" 
-                                                    variant={activeEl.verticalAlign === 'middle' ? 'default' : 'ghost'} 
-                                                    className={cn("h-7 flex-1 shadow-none transition-all", activeEl.verticalAlign === 'middle' ? "bg-white text-indigo-600 shadow-sm hover:bg-white" : "text-slate-500 hover:bg-slate-200")} 
-                                                    onClick={() => updateSelectedElements({ verticalAlign: 'middle' })}
-                                                >
-                                                    <AlignVerticalJustifyCenter className="h-4 w-4" />
-                                                </Button>
-                                                <Button 
-                                                    title="Abajo"
-                                                    size="icon" 
-                                                    variant={activeEl.verticalAlign === 'bottom' ? 'default' : 'ghost'} 
-                                                    className={cn("h-7 flex-1 shadow-none transition-all", activeEl.verticalAlign === 'bottom' ? "bg-white text-indigo-600 shadow-sm hover:bg-white" : "text-slate-500 hover:bg-slate-200")} 
-                                                    onClick={() => updateSelectedElements({ verticalAlign: 'bottom' })}
-                                                >
-                                                    <AlignVerticalJustifyEnd className="h-4 w-4" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <div>
-                                            <Label className="text-[11px] mb-1 block">Kerning (espaciado)</Label>
-                                            <div className="flex items-center gap-1">
-                                                <Input
-                                                    type="number"
-                                                    step="0.01"
-                                                    className="bg-white h-8 text-xs"
-                                                    value={activeEl.letterSpacing ?? 0}
-                                                    onChange={(e) => updateSelectedElements({ letterSpacing: parseFloat(e.target.value) || 0 })}
-                                                />
-                                                <span className="text-[10px] text-gray-400 shrink-0">em</span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <Label className="text-[11px] mb-1 block">Transformación</Label>
-                                            <select
-                                                className="flex h-8 w-full rounded-md border border-input bg-white px-2 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                                                value={activeEl.textTransform || 'none'}
-                                                onChange={(e) => updateSelectedElements({ textTransform: e.target.value as TemplateElement['textTransform'] })}
-                                            >
-                                                <option value="none">Normal</option>
-                                                <option value="uppercase">MAYÚSCULAS</option>
-                                                <option value="lowercase">minúsculas</option>
-                                                <option value="capitalize">Tipo Título</option>
-                                                <option value="sentence">Mayuscula inicial tecnica</option>
-                                            </select>
-                                        </div>
-                                    </div>
                                 </div>
                             )}
 
-                            <div className="space-y-4 border-t pt-4 border-slate-200">
-                                <Label className="font-semibold text-xs text-muted-foreground uppercase">Medidas y Posición (Milímetros)</Label>
-                                <div className="grid grid-cols-2 gap-3 bg-white p-3 rounded-md border">
-                                    <div>
-                                        <Label className="text-[10px] text-slate-500 mb-1 block">Eje X (Izquierda)</Label>
-                                        <div className="relative">
-                                            <Input type="number" step="0.5" className="h-8 text-sm pr-7" value={activeEl.x / PIXELS_PER_MM} onChange={(e) => updateSelectedElements({ x: Math.round(parseFloat(e.target.value) * PIXELS_PER_MM) || 0 })} />
-                                            <span className="absolute right-2 top-2 text-[10px] text-gray-400">mm</span>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <Label className="text-[10px] text-slate-500 mb-1 block">Eje Y (Arriba)</Label>
-                                        <div className="relative">
-                                            <Input type="number" step="0.5" className="h-8 text-sm pr-7" value={activeEl.y / PIXELS_PER_MM} onChange={(e) => updateSelectedElements({ y: Math.round(parseFloat(e.target.value) * PIXELS_PER_MM) || 0 })} />
-                                            <span className="absolute right-2 top-2 text-[10px] text-gray-400">mm</span>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <Label className="text-[10px] text-slate-500 mb-1 block">Ancho Total</Label>
-                                        <div className="relative">
-                                            <Input type="number" step="0.5" className="h-8 text-sm pr-7" value={activeEl.width / PIXELS_PER_MM} onChange={(e) => updateSelectedElements({ width: Math.round(parseFloat(e.target.value) * PIXELS_PER_MM) || 10 })} />
-                                            <span className="absolute right-2 top-2 text-[10px] text-gray-400">mm</span>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <Label className="text-[10px] text-slate-500 mb-1 block">Alto Total</Label>
-                                        <div className="relative">
-                                            <Input type="number" step="0.5" className="h-8 text-sm pr-7" value={activeEl.height / PIXELS_PER_MM} onChange={(e) => updateSelectedElements({ height: Math.round(parseFloat(e.target.value) * PIXELS_PER_MM) || 10 })} />
-                                            <span className="absolute right-2 top-2 text-[10px] text-gray-400">mm</span>
-                                        </div>
-                                    </div>
-                                </div>
+                            <div className="grid grid-cols-2 gap-1.5 border-t border-slate-200 pt-3">
+                                {([
+                                    { key: 'x', label: 'X', name: 'Distancia desde la izquierda', fallback: 0 },
+                                    { key: 'y', label: 'Y', name: 'Distancia desde arriba', fallback: 0 },
+                                    { key: 'width', label: 'An', name: 'Ancho total', fallback: 10 },
+                                    { key: 'height', label: 'Al', name: 'Alto total', fallback: 10 },
+                                ] as const).map(({ key, label, name, fallback }) => (
+                                    <label key={key} title={`${name} (mm)`} className="flex h-7 items-center rounded-md border border-slate-200 bg-white pl-2 text-xs">
+                                        <span className="w-4 text-slate-500">{label}</span>
+                                        <input
+                                            type="number"
+                                            step="0.5"
+                                            aria-label={`${name} en milímetros`}
+                                            disabled={activeEl.locked}
+                                            className="h-full w-full min-w-0 bg-transparent px-1 text-right outline-none disabled:opacity-50"
+                                            value={activeEl[key] / PIXELS_PER_MM}
+                                            onChange={(e) => updateSelectedElements({ [key]: Math.round(parseFloat(e.target.value) * PIXELS_PER_MM) || fallback })}
+                                        />
+                                        <span className="pr-1.5 text-[10px] text-slate-400">mm</span>
+                                    </label>
+                                ))}
                             </div>
                         </div>
                     ) : selectedIds.length > 1 ? (
@@ -4795,7 +3850,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                     setPendingHref(null)
                 }
             }}>
-                <DialogContent className="max-h-none w-[calc(100%-2rem)] max-w-xl overflow-hidden sm:max-w-xl">
+                <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>¡Cuidado! Tienes cambios sin guardar</DialogTitle>
                         <DialogDescription className="pt-2">

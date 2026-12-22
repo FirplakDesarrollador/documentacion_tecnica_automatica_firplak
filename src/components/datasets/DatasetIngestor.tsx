@@ -952,11 +952,11 @@ export function DatasetIngestor({ mode, existingDatasets, onClose, onDone }: Dat
                                 <p className="mt-1 text-sm text-slate-500">Revisa la configuración antes de procesar el archivo.</p>
                              </div>
                              <dl className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
-                                <div className="grid gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Nombre</dt><dd className="text-sm font-semibold text-slate-800">{datasetName}</dd></div>
-                                <div className="grid gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Estrategia</dt><dd className="text-sm font-semibold text-slate-800">{isNew ? 'Creación' : STRATEGY_LABELS[strategy]}</dd></div>
-                                <div className="grid gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Registros</dt><dd className="text-sm font-semibold text-slate-800">{csvRows.length.toLocaleString()}</dd></div>
-                                <div className="grid gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Columnas</dt><dd className="text-sm font-semibold text-slate-800">{selectedColumns.length}</dd></div>
-                                {isNew && <div className="grid gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Plantilla asociada</dt><dd className="text-sm font-semibold text-slate-800">{templateSummary}</dd></div>}
+                                <div className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Nombre</dt><dd className="text-sm font-semibold text-slate-800">{datasetName}</dd></div>
+                                <div className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Estrategia</dt><dd className="text-sm font-semibold text-slate-800">{isNew ? 'Creación' : STRATEGY_LABELS[strategy]}</dd></div>
+                                <div className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Registros</dt><dd className="text-sm font-semibold text-slate-800">{csvRows.length.toLocaleString()}</dd></div>
+                                <div className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Columnas</dt><dd className="text-sm font-semibold text-slate-800">{selectedColumns.length}</dd></div>
+                                {isNew && <div className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-[170px_1fr] sm:gap-4"><dt className="text-xs font-semibold text-slate-500">Plantilla asociada</dt><dd className="text-sm font-semibold text-slate-800">{templateSummary}</dd></div>}
                              </dl>
 
                              <div className="rounded-xl bg-slate-900 px-4 py-3 text-white">

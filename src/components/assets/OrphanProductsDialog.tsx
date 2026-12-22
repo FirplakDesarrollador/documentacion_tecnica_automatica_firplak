@@ -512,7 +512,7 @@ export function OrphanProductsDialog() {
         <PackageSearch className="h-4 w-4" />
         Productos huérfanos
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[70vw] w-full p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+      <DialogContent className="sm:max-w-[90vw] xl:max-w-[70vw] p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90dvh]">
         <DialogHeader className="p-6 pb-2 shrink-0">
           <DialogTitle className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <PackageSearch className="h-5 w-5 text-slate-700" />
@@ -796,7 +796,7 @@ export function OrphanProductsDialog() {
           )}
         </div>
 
-        <DialogFooter className="p-6 pt-0 shrink-0">
+        <DialogFooter className="mx-0 mb-0 p-4 sm:p-6 pt-0 shrink-0">
           <Button variant="outline" onClick={() => setOpen(false)}>
             Cerrar
           </Button>

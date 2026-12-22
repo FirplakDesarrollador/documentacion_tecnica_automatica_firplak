@@ -162,16 +162,16 @@ export default function VersionsClient({ initialData, productTypes }: VersionsCl
     }
 
     return (
-        <div className="flex flex-col gap-6 p-2">
-            <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-6 lg:p-2">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
                     <Link href="/configuration">
                         <Button variant="outline" size="icon">
                             <ArrowLeft className="h-4 w-4" />
                         </Button>
                     </Link>
                     <div>
-                        <h1 className="text-3xl font-bold tracking-tight">Diccionario de Versiones</h1>
+                        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Diccionario de Versiones</h1>
                         <p className="text-muted-foreground italic">
                             Define reglas automáticas basadas en el tercer segmento del SKU (Versión).
                         </p>
@@ -296,11 +296,11 @@ export default function VersionsClient({ initialData, productTypes }: VersionsCl
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleSave} className="grid gap-4 py-4">
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="code" className="text-right">Código SKU</Label>
+                        <div className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-4 sm:gap-4">
+                            <Label htmlFor="code" className="sm:text-right">Código SKU</Label>
                             <Input 
                                 id="code" 
-                                className="col-span-3 font-mono font-bold tracking-widest"
+                                className="sm:col-span-3 font-mono font-bold tracking-widest"
                                 value={editingVersion?.version_code || ''} 
                                 onChange={(e) => {
                                     const raw = e.target.value.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]/g, '').slice(0, 3)
@@ -312,11 +312,11 @@ export default function VersionsClient({ initialData, productTypes }: VersionsCl
                                 disabled={!editingVersion?.isNew}
                             />
                         </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="description" className="text-right">Descripción</Label>
+                        <div className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-4 sm:gap-4">
+                            <Label htmlFor="description" className="sm:text-right">Descripción</Label>
                             <Input 
                                 id="description" 
-                                className="col-span-3"
+                                className="sm:col-span-3"
                                 value={editingVersion?.version_description || ''} 
                                 onChange={(e) => setEditingVersion(prev => ({ ...prev!, version_description: e.target.value.toUpperCase() }))}
                                 placeholder="E.g. CHILEMAT, CROMO 2 LUCES"
@@ -354,10 +354,10 @@ export default function VersionsClient({ initialData, productTypes }: VersionsCl
                         </div>
                         
                         <div className="border rounded-xl p-4 bg-white border-slate-200 space-y-4">
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                                 <Label className="text-xs font-extrabold text-indigo-800 uppercase tracking-wider">Reglas de Automatización (Override por Versión)</Label>
                                 <select
-                                    className="text-xs h-8 px-2 border border-indigo-200 rounded-md bg-white text-indigo-700 font-medium"
+                                    className="max-w-full text-xs h-8 px-2 border border-indigo-200 rounded-md bg-white text-indigo-700 font-medium"
                                     value=""
                                     onChange={(e) => {
                                         const key = e.target.value
@@ -397,11 +397,11 @@ export default function VersionsClient({ initialData, productTypes }: VersionsCl
                                     const field = OVERRIDE_FIELDS.find(f => f.key === key)
                                     if (!field) return null
                                     return (
-                                        <div key={key} className="flex items-center gap-3 animate-in fade-in slide-in-from-left-2 duration-200">
-                                            <Label className="text-xs font-bold text-slate-600 w-36 shrink-0">{field.label}</Label>
+                                        <div key={key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 animate-in fade-in slide-in-from-left-2 duration-200 sm:flex-nowrap">
+                                            <Label className="text-xs font-bold text-slate-600 w-full shrink-0 sm:w-36">{field.label}</Label>
                                             {field.type === 'select' && field.options ? (
                                                 <select
-                                                    className="flex-1 h-9 px-2 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                    className="min-w-0 flex-1 h-9 px-2 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
                                                     value={String(value)}
                                                     onChange={(e) => setEditingVersion(prev => ({
                                                         ...prev!,
@@ -415,7 +415,7 @@ export default function VersionsClient({ initialData, productTypes }: VersionsCl
                                             ) : (
                                                 <input
                                                     type={field.type}
-                                                    className="flex-1 h-9 px-3 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                    className="min-w-0 flex-1 h-9 px-3 border border-indigo-200 rounded-md bg-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
                                                     value={String(value)}
                                                     onChange={(e) => setEditingVersion(prev => ({
                                                         ...prev!,

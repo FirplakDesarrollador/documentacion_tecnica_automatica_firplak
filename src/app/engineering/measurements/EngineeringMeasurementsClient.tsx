@@ -275,7 +275,7 @@ function CalibrationSummary({ measurements }: { measurements: EngineeringMeasure
           </div>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-3 pt-5 sm:grid-cols-3">
+      <CardContent className="grid grid-cols-1 gap-3 pt-5 sm:grid-cols-3">
         <div className="rounded-lg border border-sky-100 bg-white px-3 py-2.5">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Muestras válidas</p>
           <p className="mt-1 text-lg font-bold text-slate-900">{summary.count}</p>
@@ -404,7 +404,7 @@ export default function EngineeringMeasurementsClient({
       <header className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-soft sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-sky-700"><Ruler className="h-4 w-4" />Ingeniería</div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Mediciones de consumo</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">Mediciones de consumo</h1>
           <p className="max-w-3xl text-sm leading-6 text-slate-600">
             Registra la geometría del CAD y los consumos reales de planta que sirven como evidencia para estimar productos nuevos. Este registro no crea artículos, referencias ni LdM en SAP.
           </p>
@@ -423,7 +423,7 @@ export default function EngineeringMeasurementsClient({
         </div>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(22rem,0.75fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(22rem,0.75fr)]">
         <Card>
           <CardHeader className="border-b border-slate-100">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -522,7 +522,7 @@ export default function EngineeringMeasurementsClient({
             <form className="space-y-5" onSubmit={saveMeasurement}>
               <section className="space-y-3">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><ClipboardCheck className="h-4 w-4 text-sky-700" />Identificación</div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Grupo de calibración">
                     <Input value={form.calibrationGroup} onChange={event => updateForm('calibrationGroup', event.target.value)} placeholder="MÁRMOL SINTÉTICO" disabled={isPending} />
                   </Field>
@@ -553,7 +553,7 @@ export default function EngineeringMeasurementsClient({
               <section className="space-y-3 border-t border-slate-100 pt-5">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Ruler className="h-4 w-4 text-sky-700" />Geometría CAD y consumo real</div>
                 <p className="text-xs leading-5 text-slate-500">Los cuatro valores de geometría y consumo son necesarios para calibrar. Los pesos reales enriquecen el aprendizaje físico cuando estén disponibles.</p>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Volumen CAD (mm³)">
                     <Input type="number" min="0" step="any" inputMode="decimal" value={form.cadVolumeMm3} onChange={event => updateForm('cadVolumeMm3', event.target.value)} placeholder="0" disabled={isPending} />
                   </Field>
@@ -577,7 +577,7 @@ export default function EngineeringMeasurementsClient({
 
               <section className="space-y-3 border-t border-slate-100 pt-5">
                 <div className="text-sm font-semibold text-slate-800">Trazabilidad</div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Origen">
                     <Input value={form.sourceType} onChange={event => updateForm('sourceType', event.target.value)} placeholder="manual, planta, excel histórico" disabled={isPending} />
                   </Field>

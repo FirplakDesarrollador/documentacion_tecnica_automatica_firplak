@@ -19,7 +19,7 @@ export default async function PrintPage() {
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div className="flex-1">
                     <div className="flex flex-wrap items-center gap-3 mb-1">
-                        <h1 className="text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
+                        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
                             <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center">
                                 <Printer className="w-5 h-5 text-indigo-600" />
                             </div>

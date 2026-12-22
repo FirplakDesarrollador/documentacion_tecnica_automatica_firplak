@@ -189,16 +189,16 @@ export default function ClientsClient({
   }
 
   return (
-    <div className="flex flex-col gap-6 p-2">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+    <div className="flex flex-col gap-6 lg:p-2">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
           <Link href="/configuration">
             <Button variant="outline" size="icon" className="border-slate-200 text-slate-700 hover:bg-slate-50">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Editor de clientes</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Editor de clientes</h1>
             <p className="text-slate-500 mt-1 text-sm font-medium">
               Administra clientes de Marca Propia (`public.clients`) y crea los faltantes detectados en el catálogo.
             </p>
@@ -343,7 +343,7 @@ export default function ClientsClient({
 
             <div className="grid gap-2">
               <Label className="text-xs font-bold text-slate-700 uppercase">Logo</Label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <UploadAssetButton
                   type="logo"
                   variant="outline"

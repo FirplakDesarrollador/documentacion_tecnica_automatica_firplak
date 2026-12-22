@@ -73,7 +73,7 @@ export default function PasswordSetupForm({ userId, token, mode }: PasswordSetup
           <div className="mb-6 rounded-2xl bg-primary p-4 text-white shadow-premium ring-1 ring-primary/15">
             <Package className="h-10 w-10" />
           </div>
-          <h1 className="mb-2 text-center text-3xl font-bold tracking-tight text-primary">{pageTitle}</h1>
+          <h1 className="mb-2 text-center text-2xl sm:text-3xl font-bold tracking-tight text-primary">{pageTitle}</h1>
           <p className="max-w-[320px] text-center text-sm text-slate-600">
             {pageDescription}
           </p>

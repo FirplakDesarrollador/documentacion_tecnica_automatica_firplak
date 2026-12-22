@@ -390,14 +390,14 @@ export function DatasetConfigurator({ datasetId, onClose, onSaved }: DatasetConf
     return (
         <Dialog open={true} onOpenChange={onClose}>
             <DialogContent className="sm:max-w-[760px] p-0 overflow-hidden border-none shadow-2xl rounded-3xl">
-                <DialogHeader className="px-8 py-6 bg-slate-900 text-white">
+                <DialogHeader className="px-5 py-5 sm:px-8 sm:py-6 bg-slate-900 text-white">
                     <DialogTitle className="text-xl font-black tracking-tight">Configurar base de datos</DialogTitle>
                     <DialogDescription className="text-slate-400 text-xs font-medium uppercase tracking-widest mt-0.5">
                         Variables, nombre e identificador
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="px-8 py-6 max-h-[70vh] overflow-y-auto bg-slate-50/30 custom-scrollbar space-y-6">
+                <div className="px-4 py-5 sm:px-8 sm:py-6 max-h-[70dvh] overflow-y-auto bg-slate-50/30 custom-scrollbar space-y-6">
                     {loading ? (
                         <div className="flex items-center justify-center h-40 text-slate-500 gap-2">
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -616,7 +616,7 @@ export function DatasetConfigurator({ datasetId, onClose, onSaved }: DatasetConf
                     )}
                 </div>
 
-                <DialogFooter className="px-8 py-6 border-t border-slate-100 bg-white sm:justify-between items-center">
+                <DialogFooter className="mx-0 mb-0 px-5 py-4 sm:px-8 sm:py-6 border-t border-slate-100 bg-white sm:justify-between items-center">
                     <Button
                         variant="ghost"
                         onClick={onClose}

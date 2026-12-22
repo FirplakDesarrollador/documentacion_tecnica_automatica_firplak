@@ -81,7 +81,7 @@ export function SmartIsometricNormalizationDialog() {
                 <Layers className="h-4 w-4" />
                 Unificar Duplicados
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[50vw] w-full p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <DialogContent className="sm:max-w-[90vw] lg:max-w-[75vw] xl:max-w-[50vw] p-0 bg-white border-slate-200 overflow-hidden flex flex-col max-h-[90dvh]">
                 <DialogHeader className="p-6 pb-2 shrink-0">
                     <DialogTitle className="text-xl font-bold text-slate-900 flex items-center gap-2">
                         <Layers className="h-5 w-5 text-indigo-500" />
@@ -92,7 +92,7 @@ export function SmartIsometricNormalizationDialog() {
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex-1 overflow-y-auto p-6 space-y-8 border-y border-slate-100 min-h-[500px] bg-slate-50/30">
+                <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-8 border-y border-slate-100 min-h-0 sm:min-h-[min(500px,50dvh)] bg-slate-50/30">
                     {loading ? (
                         <div className="h-64 flex flex-col items-center justify-center gap-3 text-slate-400">
                             <Loader2 className="h-8 w-8 animate-spin" />
@@ -110,7 +110,7 @@ export function SmartIsometricNormalizationDialog() {
                         groups.map((group) => (
                             <div key={group.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 {/* Group Header */}
-                                <div className="p-5 border-b border-slate-100 bg-white sticky top-0 z-10 flex items-center justify-between">
+                                <div className="p-5 border-b border-slate-100 bg-white sticky top-0 z-10 flex items-center justify-between gap-3">
                                     <div className="flex flex-col gap-1 max-w-[70%]">
                                         <h3 className="font-bold text-slate-900 leading-tight break-words uppercase">
                                             {group.displayName}
@@ -141,9 +141,9 @@ export function SmartIsometricNormalizationDialog() {
                                         {group.options.sort((a,b) => b.usageCount - a.usageCount).map((option, idx) => (
                                             <div 
                                                 key={option.assetId}
-                                                className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition-all group/opt"
+                                                className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition-all group/opt"
                                             >
-                                                <div className="flex items-center gap-4 flex-1">
+                                                <div className="flex min-w-0 items-center gap-4 flex-1">
                                                     <div className="relative w-16 h-16 rounded-lg bg-white border border-slate-200 flex items-center justify-center shadow-sm shrink-0 overflow-hidden">
                                                         <Image
                                                             src={option.path}
@@ -220,8 +220,8 @@ export function SmartIsometricNormalizationDialog() {
                     )}
                 </div>
 
-                <DialogFooter className="p-6 bg-white shrink-0">
-                    <div className="flex items-center justify-between w-full">
+                <DialogFooter className="mx-0 mb-0 p-4 sm:p-6 bg-white shrink-0">
+                    <div className="flex flex-wrap items-center justify-between gap-3 w-full">
                         <div className="flex items-center gap-3">
                             <Info className="h-4 w-4 text-slate-400" />
                             <p className="text-[11px] text-slate-500 font-medium max-w-[400px] leading-tight">

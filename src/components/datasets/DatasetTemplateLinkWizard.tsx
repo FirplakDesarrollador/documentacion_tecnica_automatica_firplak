@@ -209,14 +209,14 @@ export function DatasetTemplateLinkWizard({
     return (
         <Dialog open={open} onOpenChange={onClose}>
             <DialogContent className="sm:max-w-[720px] p-0 overflow-hidden border-none shadow-2xl rounded-3xl">
-                <DialogHeader className="px-8 py-6 bg-slate-900 text-white">
+                <DialogHeader className="px-5 py-5 sm:px-8 sm:py-6 bg-slate-900 text-white">
                     <DialogTitle className="text-xl font-black tracking-tight">Asociar plantilla</DialogTitle>
                     <DialogDescription className="text-slate-400 text-xs font-medium uppercase tracking-widest mt-0.5">
                         Sincroniza variables (opcional) y crea la asociación
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="px-8 py-6 max-h-[70vh] overflow-y-auto bg-slate-50/30 custom-scrollbar space-y-6">
+                <div className="px-4 py-5 sm:px-8 sm:py-6 max-h-[70dvh] overflow-y-auto bg-slate-50/30 custom-scrollbar space-y-6">
                     <div className="space-y-2">
                         <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500 ml-1">Plantilla</Label>
                         {editTemplateId ? (
@@ -287,7 +287,7 @@ export function DatasetTemplateLinkWizard({
                     )}
                 </div>
 
-                <DialogFooter className="px-8 py-6 border-t border-slate-100 bg-white sm:justify-between items-center">
+                <DialogFooter className="mx-0 mb-0 px-5 py-4 sm:px-8 sm:py-6 border-t border-slate-100 bg-white sm:justify-between items-center">
                     <Button
                         variant="ghost"
                         onClick={onClose}

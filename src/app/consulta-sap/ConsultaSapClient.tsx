@@ -1303,10 +1303,10 @@ function BomPanel({
           {copyFeedback ? <span role="status" className="ml-3 text-xs font-medium text-emerald-700">{copyFeedback}</span> : null}
         </div>
         {costsReady && pendingCategories > 0 ? <p className="border-b border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-800">Hay {pendingCategories} componentes de proceso pendientes de clasificación. Los totales por categoría están incompletos y el cálculo de precios está deshabilitado.</p> : null}
-        {costsReady ? <div className="grid gap-3 border-b border-slate-200 bg-white p-4 sm:grid-cols-4 sm:px-6">
+        {costsReady ? <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-white p-4 sm:grid-cols-4 sm:px-6">
           {[['Total general', categoryTotals.mp + categoryTotals.mo + categoryTotals.cif], ['MP', categoryTotals.mp], ['MO', categoryTotals.mo], ['CIF', categoryTotals.cif]].map(([label, total]) => <div key={String(label)} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-1 text-lg font-bold tabular-nums text-slate-900">{formatNumber(Number(total), 2)}</p></div>)}
         </div> : null}
-        {costsReady ? <div className="grid gap-3 border-b border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-[auto_auto_1fr] sm:items-end sm:px-6">
+        {costsReady ? <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-[auto_auto_1fr] sm:items-end sm:px-6">
           <label className="grid gap-1 font-semibold text-slate-700">MC %<input type="number" min="0.01" max="99.99" step="0.01" value={mcPct} onChange={event => setMcPct(Number(event.target.value))} className="h-9 w-28 rounded border border-slate-300 bg-white px-2 font-normal" /></label>
           <label className="grid gap-1 font-semibold text-slate-700">Descuento %<input type="number" min="0" max="99.99" step="0.01" value={discountPct} onChange={event => setDiscountPct(Number(event.target.value))} className="h-9 w-28 rounded border border-slate-300 bg-white px-2 font-normal" /></label>
           <div className="text-slate-700">{pricing ? <><span className="font-semibold">Pricing:</span> mínimo {formatNumber(pricing.minimumPrice, 2)} · máximo {formatNumber(pricing.maximumPrice, 2)} · PVP {formatNumber(pricing.pvp, 2)}</> : <span className="text-amber-700">{pendingCategories > 0 ? 'Clasificación pendiente: no se puede calcular el precio.' : 'MC debe ser mayor que 0 y ambos porcentajes menores que 100.'}</span>}</div>
@@ -1392,7 +1392,7 @@ function SearchResultsPanel({
               aria-label={result.itemCode + ' ' + result.itemName}
               onClick={() => onSelect(result)}
               disabled={loading}
-              className="grid w-full gap-1 px-4 py-3 text-left transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60 sm:grid-cols-[minmax(220px,0.8fr)_minmax(0,2fr)] sm:gap-4 sm:px-6"
+              className="grid grid-cols-1 w-full gap-1 px-4 py-3 text-left transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60 sm:grid-cols-[minmax(220px,0.8fr)_minmax(0,2fr)] sm:gap-4 sm:px-6"
             >
               <span className="truncate font-mono text-sm font-semibold text-slate-900">{result.itemCode}</span>
               <span className="truncate text-sm text-slate-600">{result.itemName || 'Sin descripción en SAP'}</span>
@@ -1851,7 +1851,7 @@ export function ConsultaSapClient({ initialCode, initialItem, initialError }: Co
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-6">
+    <main className="bg-slate-50 text-slate-900 lg:p-6">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-4">
         <div role="tablist" aria-label="Dominio de consulta SAP" className="flex overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
           {CONSULTA_MODES.map(mode => (
@@ -1872,7 +1872,7 @@ export function ConsultaSapClient({ initialCode, initialItem, initialError }: Co
         </div>
         {consultaMode === 'items' ? <>
         <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_minmax(260px,1.2fr)_minmax(180px,0.8fr)_auto] lg:items-end">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_auto]">
             <label className="grid min-w-0 flex-1 gap-1.5">
               <span className="text-sm font-semibold text-slate-800">Número de artículo</span>
               <input

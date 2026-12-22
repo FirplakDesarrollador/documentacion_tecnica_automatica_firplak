@@ -59,7 +59,7 @@ export default function NewFamilyPage() {
                     </Button>
                 </Link>
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-slate-900">Nueva Familia</h1>
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Nueva Familia</h1>
                     <p className="text-slate-500">Registra una nueva familia para autocompletar productos.</p>
                 </div>
             </div>
@@ -73,7 +73,7 @@ export default function NewFamilyPage() {
                 </CardHeader>
                 <CardContent>
                     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label htmlFor="code" className="text-sm font-medium">Código de Familia *</Label>
                                 <Input
@@ -94,7 +94,7 @@ export default function NewFamilyPage() {
                             </div>
                         </div>
 
-                        <div className="grid gap-6 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label className="text-sm font-medium text-slate-700">Línea</Label>
                                 <Select value={(formData.line || '')} onValueChange={(v) => handleSelectChange('line', v || '')}>
@@ -126,7 +126,7 @@ export default function NewFamilyPage() {
                             </div>
                         </div>
 
-                        <div className="grid gap-6 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label className="text-sm font-medium text-slate-700">Tipo de Producto</Label>
                                 <Select value={(formData.product_type || '')} onValueChange={(v) => handleSelectChange('product_type', v || '')}>
@@ -172,7 +172,7 @@ export default function NewFamilyPage() {
                         <FamilyIntakeEditor fields={intakeFields} onChange={setIntakeFields}
                             packaging={packagingSettings} onPackagingChange={setPackagingSettings} />
 
-                        <div className="flex gap-3 justify-end mt-4 pt-4 border-t border-slate-100">
+                        <div className="flex flex-wrap gap-3 justify-end mt-4 pt-4 border-t border-slate-100">
                             <Link href="/families">
                                 <Button variant="ghost" type="button" className="text-slate-600 hover:bg-slate-100">
                                     Cancelar

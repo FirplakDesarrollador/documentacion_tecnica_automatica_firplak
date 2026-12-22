@@ -51,7 +51,7 @@ export function AssetsGallery({ isometricRows, icons, logos, otherAssets, allAss
     return (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             {isSearching ? (
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     <div className="mb-4">
                         <p className="text-sm text-slate-500 font-medium">
                             Resultados para: <span className="text-slate-900 font-bold">&ldquo;{searchQuery}&rdquo;</span>
@@ -68,13 +68,13 @@ export function AssetsGallery({ isometricRows, icons, logos, otherAssets, allAss
                 </div>
             ) : (
                 <>
-                    <div className="flex border-b border-slate-200 bg-slate-50/50">
+                    <div className="flex overflow-x-auto overflow-y-hidden border-b border-slate-200 bg-slate-50/50">
                         {tabs.map((tab) => (
                             <button
                                 key={tab.id}
                                 onClick={() => setActiveTab(tab.id)}
                                 className={cn(
-                                    "flex items-center gap-2 px-5 py-3.5 text-sm font-bold transition-all border-b-2 -mb-[1px]",
+                                    "flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-3.5 text-sm sm:px-5 font-bold transition-all border-b-2 -mb-[1px]",
                                     activeTab === tab.id
                                         ? "text-indigo-700 border-indigo-500 bg-white"
                                         : "text-slate-500 border-transparent hover:text-slate-700 hover:border-slate-300"
@@ -85,7 +85,7 @@ export function AssetsGallery({ isometricRows, icons, logos, otherAssets, allAss
                             </button>
                         ))}
                     </div>
-                    <div className="p-5">
+                    <div className="p-3 sm:p-5">
                         {activeTab === 'isometrics' && (
                             <IsometricGroupView rows={isometricRows} defaultNames={defaultNames} />
                         )}

@@ -603,7 +603,7 @@ export function NamingRulesManager({ open, productType, namingType, onClose, ini
 
     return (
         <Dialog open={open} onOpenChange={(val) => { if (!val) onClose() }}>
-            <DialogContent className="sm:max-w-[720px] h-[88vh] flex flex-col p-0 overflow-hidden">
+            <DialogContent className="sm:max-w-[720px] h-[88dvh] flex flex-col p-0 overflow-hidden">
                 <DialogHeader className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 shrink-0">
                     <DialogTitle className="text-xl">Nomenclatura: {productType} · {NAMING_TYPE_LABELS[namingType] || namingType}</DialogTitle>
 
@@ -689,7 +689,7 @@ export function NamingRulesManager({ open, productType, namingType, onClose, ini
                                         )}
                                     </div>
 
-                                    <Button variant="ghost" size="icon" className="text-slate-300 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => removeRule(idx)}>
+                                    <Button variant="ghost" size="icon" className="text-slate-300 hover:text-red-600 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity" onClick={() => removeRule(idx)}>
                                         <Trash2 className="w-4 h-4" />
                                     </Button>
                                 </div>
@@ -1070,7 +1070,7 @@ export function NamingRulesManager({ open, productType, namingType, onClose, ini
 
                             {/* Glossary Resolution Panel */}
                             {!isLoadingPreview && previewResults.some(r => !r.isValidEn && r.missingTerms && r.missingTerms.length > 0) && (
-                                <div className="shrink-0 bg-amber-50 border-t border-amber-200 p-4 max-h-[30vh] overflow-y-auto">
+                                <div className="shrink-0 bg-amber-50 border-t border-amber-200 p-4 max-h-[30dvh] overflow-y-auto">
                                     <div className="flex items-center justify-between mb-3 px-2">
                                         <div className="flex items-center gap-2">
                                             <div className="bg-amber-500 p-1.5 rounded-lg shadow-sm">
@@ -1160,7 +1160,7 @@ export function NamingRulesManager({ open, productType, namingType, onClose, ini
                             )}
 
                             {massResults.length > 0 && (
-                                <div className="max-h-[45vh] overflow-y-auto space-y-2 border border-slate-100 rounded-xl p-3 bg-slate-50 shadow-inner">
+                                <div className="max-h-[45dvh] overflow-y-auto space-y-2 border border-slate-100 rounded-xl p-3 bg-slate-50 shadow-inner">
                                     {massResults.map((r: any, idx) => (
                                         <div key={idx} className={`flex items-start gap-3 p-3 rounded-xl border text-[11px] transition-all shadow-sm ${r.error ? 'bg-red-50 border-red-100' : 'bg-white border-slate-100 hover:border-slate-200'}`}>
                                             <div className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${r.error ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>

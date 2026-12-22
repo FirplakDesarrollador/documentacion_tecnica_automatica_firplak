@@ -78,7 +78,7 @@ export default async function PendingPage({ searchParams }: PendingPageProps) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
             <div className="p-2 bg-amber-50 rounded-lg text-amber-600 ring-1 ring-amber-600/20">
               <AlertTriangle className="w-6 h-6" />
             </div>
@@ -91,7 +91,7 @@ export default async function PendingPage({ searchParams }: PendingPageProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <SummaryMetric label="Pendientes estructurales" value={summary.pendingCount} tone="amber" />
         <SummaryMetric label="Criticos" value={summary.criticalCount} tone="rose" />
         <SummaryMetric label="Isometricos faltantes" value={summary.missingIsometricCount} tone="slate" />

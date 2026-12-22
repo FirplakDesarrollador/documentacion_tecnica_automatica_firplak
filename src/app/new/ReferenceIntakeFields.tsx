@@ -51,7 +51,7 @@ export function ReferenceIntakeFields({ schema, values, hasSavedPackaging, scope
     return (
         <div className="space-y-4">
             {general.length > 0 && (
-                <fieldset className="grid gap-3 rounded-lg border border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                <fieldset className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-3">
                     <legend className="px-1 text-sm font-semibold">Datos de la referencia</legend>
                     {general.map(entry => renderField(entry, readOnly))}
                 </fieldset>
@@ -73,7 +73,7 @@ export function ReferenceIntakeFields({ schema, values, hasSavedPackaging, scope
                             </select>
                         </div>
                     )}
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {packaging.filter(([key]) => {
                             if (key === 'label_panel_center_mm') return values.label_panel_count === '3'
                             if (key === 'label_panel_top_mm') return !!values.label_panel_count

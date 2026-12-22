@@ -377,8 +377,8 @@ export default function MassEditClient() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row gap-6">
-      <div className="flex-1 space-y-4">
+    <div className="flex flex-col xl:flex-row gap-6">
+      <div className="min-w-0 flex-1 space-y-4">
         {/* Filters Panel */}
         <div className="bg-white p-4 rounded-lg border shadow-sm relative">
           {loadingOpts && (
@@ -505,7 +505,7 @@ export default function MassEditClient() {
         </div>
 
         {/* Table */}
-        <div className="bg-white rounded-lg border shadow-sm overflow-hidden flex flex-col h-[500px]">
+        <div className="bg-white rounded-lg border shadow-sm overflow-hidden flex flex-col h-[500px] max-h-[75dvh]">
           <div className="p-3 bg-slate-50 border-b flex justify-between items-center shrink-0">
             <h2 className="font-semibold text-slate-800 text-sm">Resultados ({skus.length})</h2>
             <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md">{selectedIds.length} seleccionados</span>
@@ -593,7 +593,7 @@ export default function MassEditClient() {
       </div>
 
       {/* Edit Panel */}
-      <div className="w-full lg:w-80 shrink-0">
+      <div className="w-full xl:w-80 shrink-0">
         <div className="bg-white p-5 rounded-lg border shadow-sm sticky top-6">
           <div className="flex items-center gap-2 mb-4 pb-4 border-b">
             <Edit className="w-5 h-5 text-emerald-600" />
@@ -691,7 +691,7 @@ export default function MassEditClient() {
       {/* Preview Modal */}
       {showPreview && previewData && (
         <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-0 overflow-hidden flex flex-col max-h-[90vh]">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-0 overflow-hidden flex flex-col max-h-[90dvh]">
             <div className={`p-6 border-b text-white ${previewData.is_valid ? 'bg-emerald-600' : 'bg-red-600'}`}>
               <h3 className="text-2xl font-bold flex items-center gap-2">
                 {previewData.is_valid ? <CheckSquare className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}

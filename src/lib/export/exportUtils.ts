@@ -2,6 +2,7 @@ import { dbQuery } from '@/lib/supabase'
 import { buildBarcode, resolveBarcodeFormat } from './barcodeUtils'
 import { buildQrCodeSvg } from './qrCodeUtils'
 import { applyTemplateTextTransform } from '@/lib/templates/textTransforms'
+import { filterVisibleElements } from '@/lib/templates/visibilityRule'
 import {
     getAttachedDocumentQrUrl,
     resolveFixedDocumentQrUrl,
@@ -171,7 +172,9 @@ export async function hydrateTemplateElements(
         return `${baseUrl}/storage/v1/object/public/assets/${cleanPath}`
     }
 
-    return Promise.all(elements.map(async (el): Promise<Record<string, unknown>> => {
+    const visibleElements = filterVisibleElements(elements, field => getVariableValue(enrichedProduct, field))
+
+    return Promise.all(visibleElements.map(async (el): Promise<Record<string, unknown>> => {
         const cloned: HydratableTemplateElement = { ...el }
 
         // Resolución de activos de imagen (R8)
