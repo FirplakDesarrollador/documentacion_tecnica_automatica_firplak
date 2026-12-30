@@ -18,6 +18,7 @@ import {
 } from './referenceImportTypes'
 import type { ReferenceProductApplicationScope } from './referenceImportScopes'
 import { inferBoardApplicationScope } from './sapMapping'
+import { checkColorApplicability } from '@/lib/colors/colorApplicability'
 
 type LineEvidence = {
   snapshot: DirectBomSnapshot
@@ -277,14 +278,6 @@ function inferTwoEdgeBandRoles(logicals: LogicalEvidence[]): LogicalEvidence[] {
   }))
 }
 
-function isColorApplicable(configuration: ColorConfiguration, context: ReferenceImportContext): boolean {
-  const processApplies = configuration.allowedManufacturingProcesses.length === 0
-    || (context.manufacturingProcess !== null && configuration.allowedManufacturingProcesses.includes(context.manufacturingProcess))
-  const typeApplies = configuration.allowedProductTypes.length === 0
-    || (context.productType !== null && configuration.allowedProductTypes.includes(context.productType))
-  return processApplies && typeApplies
-}
-
 function createFinding(input: Omit<ReferenceImportFindingDraft, 'status'> & {
   status?: ReferenceImportFindingDraft['status']
 }): ReferenceImportFindingDraft {
@@ -391,7 +384,7 @@ function evidenceUsesConfiguredColor(
   const overrideColor = skuOverrideColorForEvidence(evidence, scope, context)
   if (overrideColor) return evidence.line.variantCode4 === overrideColor
   const configuration = configurations.get(skuColorCode)
-  if (!configuration || !isColorApplicable(configuration, context)) return evidence.line.variantCode4 === skuColorCode
+  if (!configuration || !checkColorApplicability(configuration, context).isApplicable) return evidence.line.variantCode4 === skuColorCode
   return configuredColorsForEvidence(evidence, scope, configuration, skuColorCode)
     .includes(evidence.line.variantCode4)
 }
@@ -896,7 +889,7 @@ export function analyzeReferenceBom(input: {
         const profile = item.line.technicalMetadata?.material_profile
         if (!colorCode || !profile) continue
         const configuration = input.colorConfigurations.get(colorCode)
-        if (!configuration || !isColorApplicable(configuration, input.context)) continue
+        if (!configuration || !checkColorApplicability(configuration, input.context).isApplicable) continue
         const configuredProfile = configuration.applicationMaterialProfiles[logical.scope]
           ?? configuration.applicationMaterialProfiles.full_product
         if (configuredProfile !== profile) {

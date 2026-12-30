@@ -24,6 +24,7 @@ type Prepared = {
     itemPayload: Record<string, unknown>
     withholdingAssignments: Array<{ Code: string; U_WTCode: string; U_WTName: string }>
     missing: string[]
+    colorBlocker: string | null
     blockers: string[]
     warnings: string[]
   }
@@ -110,6 +111,17 @@ function PreparedItemPreview({ prepared }: { prepared: Prepared }) {
   )
 }
 
+function ColorBlockerNotice({ message, codeExists }: { message: string; codeExists: boolean }) {
+  return (
+    <div role="alert" className="mt-4 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+      <p className="font-semibold">{codeExists ? 'Este código ya existe, pero su color no corresponde al producto' : 'Color no permitido para este producto: no se puede crear'}</p>
+      <p className="mt-1">{message}</p>
+      <p className="mt-1">Elige otro color. Si este sí debe permitirse, completa sus tipos y procesos en Configuración &gt; Colores y vuelve a preparar.</p>
+      <Link href="/configuration/colors" className="mt-2 inline-block font-semibold underline">Abrir colores</Link>
+    </div>
+  )
+}
+
 export default function SapCodeCreationClient({ canManageSapCodes }: { canManageSapCodes: boolean }) {
   const [references, setReferences] = useState<Reference[]>([])
   const [referenceId, setReferenceId] = useState('')
@@ -157,7 +169,9 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
 
   const selectedReference = references.find(item => item.reference_id === referenceId)
   const canCreatePrepared = canManageSapCodes && prepared !== null && !prepared.existing
-    && prepared.context.missing.length === 0 && prepared.context.blockers.length === 0
+    && prepared.context.colorBlocker === null && prepared.context.missing.length === 0 && prepared.context.blockers.length === 0
+  // With a color that does not apply there is nothing to create, so its preview and missing components are hidden.
+  const preparedDetails = prepared && (prepared.existing || prepared.context.colorBlocker === null) ? prepared : null
   const targetItemCode = selectedReference
     ? `V${selectedReference.family_code}-${selectedReference.reference_code}-000-${colorCode.padStart(4, '0')}`.toUpperCase()
     : ''
@@ -436,7 +450,8 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
             {prepared?.existing ? <button disabled={busy} onClick={() => void runCreation('compare')} className="rounded-md border border-amber-500 px-4 py-2 text-sm font-semibold text-amber-700 disabled:opacity-50">Comparar con SAP</button> : null}
             {canCreatePrepared ? <button disabled={busy || !createConfirmed} onClick={() => void runCreation('create')} className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Crear Item + LdM en SAP</button> : null}
           </div>
-          {prepared ? <PreparedItemPreview prepared={prepared} /> : null}
+          {prepared?.context.colorBlocker ? <ColorBlockerNotice message={prepared.context.colorBlocker} codeExists={prepared.existing} /> : null}
+          {preparedDetails ? <PreparedItemPreview prepared={preparedDetails} /> : null}
           {canCreatePrepared ? (
             <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <label className="flex items-start gap-2 font-semibold">
@@ -445,9 +460,9 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
               </label>
             </div>
           ) : null}
-          {prepared?.context.missing.length ? (
+          {preparedDetails?.context.missing.length ? (
             <div className="mt-3 rounded-md bg-rose-50 p-3 text-sm text-rose-700">
-              <p>Faltantes: {prepared.context.missing.join(', ')}</p>
+              <p>Faltantes: {preparedDetails.context.missing.join(', ')}</p>
               {canManageSapCodes ? (
                 <div className="mt-3 rounded-md border border-rose-200 bg-white p-3 text-slate-700">
                   <p className="text-xs">Preparar y validar no modifica el catálogo de componentes. La sincronización es una acción separada.</p>
@@ -462,7 +477,7 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
               ) : null}
             </div>
           ) : null}
-          {prepared?.context.warnings.map(warning => <p key={warning} className="mt-2 text-xs text-amber-700">Aviso: {warning}</p>)}
+          {preparedDetails?.context.warnings.map(warning => <p key={warning} className="mt-2 text-xs text-amber-700">Aviso: {warning}</p>)}
         </section>
 
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

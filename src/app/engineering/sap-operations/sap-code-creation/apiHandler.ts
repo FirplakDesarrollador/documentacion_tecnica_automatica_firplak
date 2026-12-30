@@ -35,6 +35,7 @@ import {
   buildSapCodeItemPayload,
   createSapCode,
   diffSapCodeItem,
+  resolveSapCodeColorBlocker,
   resolveSapCodeEnglishName,
   SapCodeCreationError,
   type SapCodeCreationGateway,
@@ -89,6 +90,7 @@ type CreationContext = {
   withholdingAssignments: SapWithholdingAssignment[]
   treePayload: { treeCode: string; lines: Array<{ ItemCode: string; Quantity: number; Warehouse?: string | null; IssueMethod?: string | null }> }
   missing: string[]
+  colorBlocker: string | null
   blockers: string[]
   warnings: string[]
   componentSync: SapComponentCatalogSyncResult
@@ -401,15 +403,17 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
 
   const rows: Record<string, unknown>[] = await dbQuery(
     `SELECT r.id AS reference_id, r.family_code, r.reference_code, r.product_bom_structure, r.bom_overrides AS reference_bom_overrides,
+            f.product_type, f.manufacturing_process,
             v.id AS version_id, v.version_code, v.sku_base, v.bom_overrides AS version_bom_overrides,
             v.final_base_name_es, v.final_base_name_en,
             (SELECT g.term_en FROM public.glossary g
               WHERE g.active AND upper(btrim(g.term_es)) = upper(btrim(c.name_color_sap))
               ORDER BY g.priority DESC LIMIT 1) AS color_name_en,
             c.code_4dig, c.name_color_sap, c.color_mode, c.application_colors_json,
-            c.application_material_profiles_json, c.allowed_product_types, c.is_active
+            c.application_material_profiles_json, c.allowed_product_types, c.allowed_manufacturing_processes, c.is_active
        FROM public.product_references r
        JOIN public.product_versions v ON v.reference_id = r.id
+       LEFT JOIN public.families f ON f.family_code = r.family_code
        LEFT JOIN public.colors c ON c.code_4dig = $1
       WHERE r.id = $2 AND v.id = $3 AND v.version_code = '000'
         AND COALESCE(r.status, 'ACTIVO') = 'ACTIVO' AND COALESCE(v.status, 'ACTIVO') = 'ACTIVO'
@@ -511,6 +515,20 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
   const colorName = text(row.name_color_sap) || input.colorCode
   const baseName = text(row.final_base_name_es) || text(row.final_base_name_en) || `${familyCode}-${referenceCode}`
   const itemName = `${baseName} ${colorName}`.trim().slice(0, 100)
+  const colorBlocker = resolveSapCodeColorBlocker({
+    colorCode: input.colorCode,
+    colorName,
+    productCode: targetItemCode,
+    productName: baseName,
+    product: {
+      productType: text(row.product_type) || null,
+      manufacturingProcess: text(row.manufacturing_process) || null,
+    },
+    colorScope: {
+      allowedProductTypes: colorway.allowed_product_types,
+      allowedManufacturingProcesses: jsonArray(row.allowed_manufacturing_processes).map(text).filter(Boolean),
+    },
+  })
   const englishName = resolveSapCodeEnglishName({
     baseNameEn: text(row.final_base_name_en),
     baseNameEs: baseName,
@@ -546,7 +564,7 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
     colorCode: input.colorCode, colorName, targetItemCode, sourceItemCode, sourceItem, structure, resolvedLines,
     itemPayload,
     withholdingAssignments: sourceWithholdings.map(assignment => buildSapWithholdingAssignmentForTarget(targetItemCode, assignment)),
-    treePayload, missing,
+    treePayload, missing, colorBlocker,
     blockers: [...englishName.blockers, ...(withholdingBlocker ? [withholdingBlocker] : [])],
     warnings: [
       'El perfil técnico de SAP se tomó de un SKU existente de la referencia; identidad, color, tipo de orden, estado y barcode se generaron explícitamente.',
@@ -693,11 +711,12 @@ export async function postSapCodeCreation(request: Request) {
         : { missing: [], extra: [] }
       const message = describeComparison({
         itemCode: context.targetItemCode, item: existing, itemDifferences, withholdingDifferences,
-        treeDifferenceCount: treeDiff.length, blockers: context.blockers,
+        treeDifferenceCount: treeDiff.length, blockers: [...(context.colorBlocker ? [context.colorBlocker] : []), ...context.blockers],
       })
       return NextResponse.json({ success: true, mode: 'compare', message, targetItemCode: context.targetItemCode, itemExists: Boolean(existing), itemDifferences, withholdingDifferences, treeExists: Boolean(existingBom), treeDifferences: treeDiff, generatedLineCount: expectedTree.length, actualLineCount: actualLines.length, warnings: context.warnings })
     }
     if (existing) throw new Error(`${context.targetItemCode} ya existe en SAP. Usa Comparar para revisar diferencias.`)
+    if (context.colorBlocker) throw new Error(context.colorBlocker)
     if (context.missing.length > 0) throw new Error(`La LdM no está completa para ${context.colorCode}: ${context.missing.join(', ')}`)
     if (context.blockers.length > 0) throw new Error(context.blockers.join(' '))
     if (!input.confirmed) {

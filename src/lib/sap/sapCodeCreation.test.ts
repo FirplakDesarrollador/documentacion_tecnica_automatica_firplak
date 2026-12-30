@@ -5,11 +5,13 @@ import {
   buildSapCodeItemPayload,
   createSapCode,
   diffSapCodeItem,
+  resolveSapCodeColorBlocker,
   resolveSapCodeEnglishName,
   SapCodeCreationError,
   type SapCodeCreationGateway,
   type SapCodeCreationPlan,
 } from './sapCodeCreation'
+import type { ColorScope, ColorTargetProduct } from '@/lib/colors/colorApplicability'
 import type { SapEntityPayload, SapWithholdingAssignment } from './serviceLayer'
 import { diffWithholdingAssignments, withholdingCopyBlocker } from './withholdings'
 
@@ -194,6 +196,58 @@ test('a missing translation blocks and never falls back to Spanish', () => {
 
   const payload = buildSapCodeItemPayload({ sourceItem, targetItemCode: TARGET_CODE, itemName: 'MUEBLE AMBAR', foreignName: null, barcode: null })
   assert.equal('ForeignName' in payload, false)
+})
+
+// 4. El color debe corresponder al producto
+
+const furnitureScope: ColorScope = {
+  allowedProductTypes: ['MUEBLE', 'TAPA VESSEL'],
+  allowedManufacturingProcesses: ['MUEBLES NACIONAL'],
+}
+
+function colorBlocker(product: ColorTargetProduct, colorScope: ColorScope = furnitureScope): string | null {
+  return resolveSapCodeColorBlocker({
+    colorCode: '0437',
+    colorName: 'SODER/MALI',
+    productCode: 'VBAN28-0007-000-0437',
+    productName: 'LAVAMANOS DOHA',
+    product,
+    colorScope,
+  })
+}
+
+test('a color configured for the type and process of the product is allowed', () => {
+  assert.equal(colorBlocker({ productType: 'MUEBLE', manufacturingProcess: 'MUEBLES NACIONAL' }), null)
+  assert.equal(colorBlocker({ productType: 'TAPA VESSEL', manufacturingProcess: 'MUEBLES NACIONAL' }), null)
+})
+
+test('a color is blocked by product type and the message names color, product and where it does apply', () => {
+  assert.equal(
+    colorBlocker({ productType: 'LAVAMANOS', manufacturingProcess: 'MUEBLES NACIONAL' }),
+    'El color 0437 «SODER/MALI» no se puede usar en VBAN28-0007-000-0437 «LAVAMANOS DOHA»: el producto es de tipo LAVAMANOS. Este color solo sirve para productos de tipo MUEBLE o TAPA VESSEL y proceso MUEBLES NACIONAL.',
+  )
+})
+
+test('a color is blocked by manufacturing process even when the product type is allowed', () => {
+  assert.equal(
+    colorBlocker({ productType: 'MUEBLE', manufacturingProcess: 'MUEBLES EXTERIOR' }),
+    'El color 0437 «SODER/MALI» no se puede usar en VBAN28-0007-000-0437 «LAVAMANOS DOHA»: el producto se fabrica en el proceso MUEBLES EXTERIOR. Este color solo sirve para productos de tipo MUEBLE o TAPA VESSEL y proceso MUEBLES NACIONAL.',
+  )
+})
+
+test('a color with empty lists is not restricted, and each list restricts on its own', () => {
+  const marbleSink = { productType: 'LAVAMANOS', manufacturingProcess: 'MÁRMOL SINTÉTICO' }
+  assert.equal(colorBlocker(marbleSink, { allowedProductTypes: [], allowedManufacturingProcesses: [] }), null)
+  assert.equal(colorBlocker(marbleSink, { allowedProductTypes: [], allowedManufacturingProcesses: ['MÁRMOL SINTÉTICO'] }), null)
+  assert.match(
+    colorBlocker(marbleSink, { allowedProductTypes: ['MUEBLE'], allowedManufacturingProcesses: [] }) ?? '',
+    /solo sirve para productos de tipo MUEBLE\.$/,
+  )
+})
+
+test('a restricted color is blocked when the family has no type or process', () => {
+  assert.match(colorBlocker({ productType: null, manufacturingProcess: null }) ?? '', /no tiene tipo definido en su familia y no tiene proceso definido en su familia/)
+  assert.equal(colorBlocker({ productType: null, manufacturingProcess: null }, { allowedProductTypes: [], allowedManufacturingProcesses: [] }), null)
 })
 
 // Compensación

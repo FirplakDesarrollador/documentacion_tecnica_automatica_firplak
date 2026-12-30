@@ -1,3 +1,4 @@
+import { checkColorApplicability, type ColorScope, type ColorTargetProduct } from '@/lib/colors/colorApplicability'
 import { isSapLifecycleState, readSapItemLifecycleState, sapPayloadForTargetStatus } from './itemLifecycle'
 import type { SapEntityPayload, SapProductTreeCreateLine, SapWithholdingAssignment } from './serviceLayer'
 import { sapSalesWithholdingFields, withholdingAssignmentsMatch } from './withholdings'
@@ -14,6 +15,30 @@ const FIELDS_NOT_COPIED_FROM_SOURCE = new Set([
 const COMPARED_ITEM_FIELDS = [
   'ItemCode', 'ItemName', 'ForeignName', 'U_Color', 'U_TypeOC', 'U_CodBarras', 'BarCode', 'U_PLU', 'WTLiable',
 ]
+
+/** Explains why a color cannot be used on a product, or returns null when the color configuration allows it. */
+export function resolveSapCodeColorBlocker(input: {
+  colorCode: string
+  colorName: string
+  productCode: string
+  productName: string
+  product: ColorTargetProduct
+  colorScope: ColorScope
+}): string | null {
+  const { product, colorScope } = input
+  const applicability = checkColorApplicability(colorScope, product)
+  if (applicability.isApplicable) return null
+
+  const mismatches = [
+    ...(applicability.productTypeAllowed ? [] : [product.productType ? `es de tipo ${product.productType}` : 'no tiene tipo definido en su familia']),
+    ...(applicability.manufacturingProcessAllowed ? [] : [product.manufacturingProcess ? `se fabrica en el proceso ${product.manufacturingProcess}` : 'no tiene proceso definido en su familia']),
+  ]
+  const allowedProducts = [
+    ...(colorScope.allowedProductTypes.length > 0 ? [`tipo ${colorScope.allowedProductTypes.join(' o ')}`] : []),
+    ...(colorScope.allowedManufacturingProcesses.length > 0 ? [`proceso ${colorScope.allowedManufacturingProcesses.join(' o ')}`] : []),
+  ]
+  return `El color ${input.colorCode} «${input.colorName}» no se puede usar en ${input.productCode} «${input.productName}»: el producto ${mismatches.join(' y ')}. Este color solo sirve para productos de ${allowedProducts.join(' y ')}.`
+}
 
 export type SapCodeEnglishName = { foreignName: string | null; blockers: string[] }
 
