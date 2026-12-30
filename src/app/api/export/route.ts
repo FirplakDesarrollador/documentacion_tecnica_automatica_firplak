@@ -16,6 +16,7 @@ import {
     parseTemplateRenderRuntimeValues,
     type TemplateRenderRuntimeValues,
 } from '@/lib/templates/printRuntimeVariables'
+import { getTemplatePageCount } from '@/lib/templates/templatePages'
 import { apiGuard } from '@/utils/auth/access'
 import { dbQuery } from '@/lib/supabase'
 import { isExternalDatasetSchemaCompatible } from '@/lib/templates/externalDatasetCompatibility'
@@ -251,6 +252,8 @@ export async function POST(req: Request) {
 
         const renderWidth = templateRender.renderSettings?.widthPx ?? width
         const renderHeight = templateRender.renderSettings?.heightPx ?? height
+        // Las imágenes exportan solo la hoja 1.
+        const pageCount = format === 'pdf' ? getTemplatePageCount(templateRender.elements) : 1
         const renderTemplateFontFamily = templateRender.renderSettings?.templateFontFamily ?? templateFontFamily
 
         if (payload.templateId && productId) {
@@ -322,6 +325,7 @@ export async function POST(req: Request) {
             width: renderWidth,
             height: renderHeight,
             templateFontFamily: renderTemplateFontFamily,
+            ...(pageCount > 1 ? { pageCount } : {}),
         }));
 
         if (bypassSecret) {
@@ -377,7 +381,7 @@ export async function POST(req: Request) {
                 width: `${width}px`,
                 height: `${height}px`,
                 printBackground: true,
-                pageRanges: '1'
+                pageRanges: pageCount > 1 ? `1-${pageCount}` : '1'
             })
             contentType = 'application/pdf'
         } else if (format === 'png') {

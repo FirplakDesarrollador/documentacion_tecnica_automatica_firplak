@@ -28,6 +28,7 @@ import {
     type CatalogScope,
     type CatalogTarget,
 } from '@/lib/templates/catalogScope'
+import { getTemplatePageCount, TEMPLATE_PAGES } from '@/lib/templates/templatePages'
 import { getTemplateRenderRuntimeValues } from '@/lib/templates/printRuntimeVariables'
 
 interface PreviewClientProps {
@@ -459,9 +460,10 @@ export function PreviewClient({ product: rawProduct, templates, initialTemplateI
                                             {String(item.product.partes_texto)}
                                         </span>
                                     ) : null}
-                                    <div style={{ width: canvasW * scale, height: canvasH * scale }}>
+                                    {TEMPLATE_PAGES.slice(0, getTemplatePageCount(item.elements)).map(page => (
+                                    <div key={page} style={{ width: canvasW * scale, height: canvasH * scale }}>
                                         <div
-                                            id={index === 0 ? 'label-canvas' : `label-canvas-${index + 1}`}
+                                            id={page > 1 ? undefined : index === 0 ? 'label-canvas' : `label-canvas-${index + 1}`}
                                             translate="no"
                                             className="notranslate bg-white shadow-xl relative border border-slate-200 shrink-0"
                                             style={{
@@ -477,9 +479,11 @@ export function PreviewClient({ product: rawProduct, templates, initialTemplateI
                                                 width={canvasW}
                                                 height={canvasH}
                                                 templateFontFamily={selectedTemplate.template_font_family}
+                                                page={page}
                                             />
                                         </div>
                                     </div>
+                                    ))}
                                 </div>
                             ))}
                         </div>

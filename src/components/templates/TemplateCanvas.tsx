@@ -82,6 +82,8 @@ import {
     type LayerMove,
     type SnapLine,
 } from '@/lib/templates/elementOperations'
+import { getPageElements, getTemplatePageCount, placeOnPage, TEMPLATE_PAGES, updatePageElements, type TemplatePage } from '@/lib/templates/templatePages'
+import { normalizePrintDocumentType } from '@/lib/templates/printDocumentSelection'
 import {
     clearWholeBox,
     formatWholeBox,
@@ -160,6 +162,8 @@ export interface TemplateElement {
     
     // icon_group specific fields
     groupId?: string
+    /** Solo fichas técnicas. Sin valor, el elemento va en la hoja 1. */
+    pageNumber?: TemplatePage
     // Solo para el editor: la exportación los ignora
     layoutGroupId?: string
     locked?: boolean
@@ -780,6 +784,10 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
 
     const [elements, setElements] = useState<TemplateElement[]>(initialElements)
     const [selectedIds, setSelectedIds] = useState<string[]>([])
+    const [currentPage, setCurrentPage] = useState<TemplatePage>(1)
+    const pageElements = useMemo(() => getPageElements(elements, currentPage), [elements, currentPage])
+    // Si una plantilla ya tiene hoja 2, se puede ver aunque le cambien el tipo de documento.
+    const canUseSecondPage = normalizePrintDocumentType(template.document_type) === 'tech_sheet' || getTemplatePageCount(initialElements) > 1
     const [canvasZoom, setCanvasZoom] = useState(1)
     const [guides, updateGuides] = useCanvasGuides(template.id)
     const [snapLines, setSnapLines] = useState<SnapLine[]>([])
@@ -1327,10 +1335,10 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     }, [selectedIds, commitHistory])
 
     const insertCopies = useCallback((source: TemplateElement[]) => {
-        const copies = cloneElements(source, 10, () => crypto.randomUUID()).map(el => ({ ...el, locked: undefined }))
+        const copies = cloneElements(source, 10, () => crypto.randomUUID()).map(el => placeOnPage({ ...el, locked: undefined }, currentPage))
         commitHistory([...elementsRef.current, ...copies])
         setSelectedIds(copies.filter(el => !el.groupId).map(el => el.id))
-    }, [commitHistory])
+    }, [commitHistory, currentPage])
 
     const duplicateSelectedElements = useCallback(() => {
         if (selectedIds.length === 0) return
@@ -1354,8 +1362,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     }, [insertCopies])
 
     const moveSelectedLayers = useCallback((move: LayerMove, ids: string[] = selectedIds) => {
-        commitHistory(moveLayers(elementsRef.current, ids, move))
-    }, [selectedIds, commitHistory])
+        commitHistory(updatePageElements(elementsRef.current, currentPage, onPage => moveLayers(onPage, ids, move)))
+    }, [selectedIds, commitHistory, currentPage])
 
     const toggleLock = useCallback((ids: string[]) => {
         const lock = elementsRef.current.some(el => ids.includes(el.id) && !el.locked)
@@ -1425,21 +1433,21 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         }
 
         const newId = crypto.randomUUID();
-        const newGroup: TemplateElement = {
+        const newGroup = placeOnPage<TemplateElement>({
             id: newId,
             type: 'icon_group',
             ...getBounds(selectedEls),
             groupGapMM: 2,
             groupAlign: 'flex-start',
             groupWrap: false
-        };
+        }, currentPage);
         const rowIds = new Set(selectedEls.map(el => el.id));
         const newElements = elements.map(el => rowIds.has(el.id) ? { ...el, groupId: newId, layoutGroupId: undefined } : el);
 
         commitHistory([...newElements, newGroup]);
         setSelectedIds([newId]);
         toast('Elementos agrupados como fila condicional');
-    }, [elements, selectedIds, commitHistory]);
+    }, [elements, selectedIds, commitHistory, currentPage]);
 
     const ungroupElements = useCallback(() => {
         if (selectedIds.length !== 1) return;
@@ -1593,6 +1601,12 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
         }
     }
 
+    const showPage = (page: TemplatePage) => {
+        setSelectedIds([])
+        setReferenceId(null)
+        setCurrentPage(page)
+    }
+
     const handleTogglePreview = () => setIsPreviewMode(!isPreviewMode)
 
     const handleRandomPreview = async () => {
@@ -1722,7 +1736,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             newEl.publicSlug = publicDocumentQrOptions[0]?.publicSlug || null
         }
 
-        commitHistory(type === 'rectangle' ? [newEl, ...elements] : [...elements, newEl])
+        const placed = placeOnPage(newEl, currentPage)
+        commitHistory(type === 'rectangle' ? [placed, ...elements] : [...elements, placed])
         if (type === 'text') startTextEditing(newEl.id)
         else setSelectedIds([newEl.id])
     }
@@ -1859,12 +1874,12 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
             x: printSafeMarginPx, y: printSafeMarginPx,
             width: CANVAS_WIDTH - printSafeMarginPx * 2, height: CANVAS_HEIGHT - printSafeMarginPx * 2,
         }
-        const others = elementsRef.current.filter(el => !el.groupId && !movingIds.has(el.id))
+        const others = getPageElements(elementsRef.current, currentPage).filter(el => !el.groupId && !movingIds.has(el.id))
         return [
             ...getElementSnapLines(guides.visible ? [sheet, margin, ...others] : [sheet, ...others]),
             ...(guides.visible ? guides.custom.map(guide => ({ axis: guide.axis, position: guide.positionMm * PIXELS_PER_MM })) : []),
         ]
-    }, [CANVAS_HEIGHT, CANVAS_WIDTH, guides, printSafeMarginPx])
+    }, [CANVAS_HEIGHT, CANVAS_WIDTH, currentPage, guides, printSafeMarginPx])
 
     const handleResizeMouseDown = (e: MouseEvent, id: string, handle: string) => {
         e.stopPropagation()
@@ -1975,8 +1990,8 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
     const isCompositePreview = Boolean(previewData?.[COMPOSITE_PREVIEW_KEY])
     // La mezcla muestra todo a la vez; con un producto real se aplican las condiciones.
     const canvasElements = isPreviewMode && enrichedData && !isCompositePreview
-        ? filterVisibleElements(elements, field => getVariableValue(enrichedData, field))
-        : elements
+        ? filterVisibleElements(pageElements, field => getVariableValue(enrichedData, field))
+        : pageElements
     const effectiveTemplateFontFamily = getTemplateFontCssStack(templateFontFamily)
     const templateFontLabel = getTemplateFontLabel(templateFontFamily)
     const activeDocumentQrPreviewUrl = activeEl?.type === 'document_qr'
@@ -2119,6 +2134,28 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                         <ToolDivider />
                         <IconButton label="Deshacer (Ctrl+Z)" disabled={!canUndo} onClick={undo}><Undo2 /></IconButton>
                         <IconButton label="Rehacer (Ctrl+Y)" disabled={!canRedo} onClick={redo}><Redo2 /></IconButton>
+
+                        {canUseSecondPage && (
+                            <>
+                                <ToolDivider />
+                                <div role="group" aria-label="Hoja que se está viendo" className="flex items-center gap-0.5">
+                                    {TEMPLATE_PAGES.map(page => (
+                                        <button
+                                            key={page}
+                                            type="button"
+                                            aria-pressed={currentPage === page}
+                                            onClick={() => showPage(page)}
+                                            className={cn(
+                                                'h-7 rounded-md px-2 text-[11px] font-semibold',
+                                                currentPage === page ? 'bg-indigo-100 text-indigo-700' : 'text-slate-600 hover:bg-slate-100',
+                                            )}
+                                        >
+                                            Hoja {page}
+                                        </button>
+                                    ))}
+                                </div>
+                            </>
+                        )}
 
                         <div className="ml-auto flex flex-wrap items-center gap-0.5">
                             <IconButton label="Alejar lienzo" disabled={!canZoomOut} onClick={() => zoomCanvasBy(-CANVAS_ZOOM_STEP)}><ZoomOut /></IconButton>
@@ -2609,7 +2646,7 @@ export function BuilderCanvas({ template, assets = [], datasetSchema: initialSch
                     <div className="p-2.5 pb-8 custom-scrollbar xl:flex-1 xl:overflow-y-auto">
                     {propertiesPanelTab === 'layers' ? (
                         <LayersPanel
-                            elements={elements}
+                            elements={pageElements}
                             selectedIds={selectedIds}
                             imageNames={new Map(assets.map(asset => [String(asset.id), String(asset.name || '')]))}
                             onSelect={(id, event) => {

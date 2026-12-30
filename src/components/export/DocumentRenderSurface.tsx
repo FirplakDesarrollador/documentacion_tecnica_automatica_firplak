@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { getTextFontCssStack } from '@/lib/templates/templateTypography'
 import { resolveCssTextTransform } from '@/lib/templates/textTransforms'
 import { getRectangleStyle, type RectangleAppearance } from '@/lib/templates/rectangleStyle'
+import { getPageElements, type TemplatePage } from '@/lib/templates/templatePages'
 import QrCodeElement from '@/components/export/QrCodeElement'
 import BarcodeElement, { type BarcodeLikeElement } from '@/components/export/BarcodeElement'
 const PIXELS_PER_MM = 4
@@ -198,13 +199,16 @@ export default function DocumentRenderSurface({
     width, 
     height,
     templateFontFamily,
+    page = 1,
 }: { 
     elements: TemplateElement[], 
     width: number, 
     height: number
     templateFontFamily?: string
+    /** Quien no pide una hoja dibuja solo la 1: la hoja 2 nunca queda encima. */
+    page?: TemplatePage
 }) {
-    const rootElements = elements.filter(el => !el.groupId)
+    const rootElements = getPageElements(elements, page).filter(el => !el.groupId)
 
     const renderElementInner = (el: TemplateElement) => {
         if (el.type === 'barcode') {
