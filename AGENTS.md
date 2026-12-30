@@ -12,7 +12,10 @@ Compact, repo-specific rules shared by every AI tool used here (Codex, OpenCode,
 - Do not run SAP writes (create/update items, BOMs, groups) or set `SAP_WRITES_ENABLED`, even in dry-run-then-confirm flows, unless the user explicitly authorizes that specific write in the current task.
 
 ## Shared technical memory (KIs)
-- Detailed technical knowledge lives in `.gemini/antigravity/knowledge/` (start at `INDEX.md`). Every tool must read it as shared context. Whether it is versioned in Git is pending a user decision (the GitHub repo is public), so do not commit it on your own. Never write secrets, tokens, or `.env` values into a KI.
+- Detailed technical knowledge lives in `.gemini/antigravity/knowledge/` (start at `INDEX.md`). Every tool must read it as shared context. Do not commit KIs: the GitHub repo is public, so the user chose Mapy as the place to share knowledge (2026-12-23). Never write secrets, tokens, or `.env` values into a KI.
+- Business and app knowledge can also live in **Mapy** (MapyWork, Firplak's flow platform; its MCP connector may be listed as `VIBEWORKFLOW`). `.agents/workflows/archive-session.md` defines what goes to a KI and what goes to Mapy.
+- **Propose saving knowledge proactively (user rule):** do not wait for `/archive-session`. When the work settles a business rule, a decision and its reason, a hard-to-find cause, a discarded idea, or something that contradicts a KI or a Mapy card, propose saving it at the end of that reply: one or two lines with the learning, the destination, and whether it adds, corrects, or removes. Group several into one proposal, skip it when nothing qualifies, and do not repeat one the user declined.
+- Proposing is not writing: change a KI or Mapy only after the user approves, following that workflow.
 
 ## First reads (in order)
 - `AI_README.md` (current project state and domain context)
@@ -59,7 +62,7 @@ Compact, repo-specific rules shared by every AI tool used here (Codex, OpenCode,
 - **Collaborative safety (CRITICAL):** Before reverting, checking out, or touching any file, ALWAYS run `git diff --name-only` first. If a file has unstaged changes from BEFORE this session, LEAVE IT ALONE — those belong to another chat session. Never use `git checkout --` on files you did not personally create or modify in THIS session. Prefer surgical edits (`edit` tool) over bulk git reverts.
 - Firplak DB rule: do not use legacy `cabinet_products` for business logic unless explicitly requested; prefer master catalog tables (`product_skus`, `product_versions`, `product_references`).
 - **Secret hygiene (CRITICAL):** Never hardcode keys/tokens; use `.env`. **Never** read, print, echo, or output `.env` contents or any environment variable *values* in tool output or messages — this includes `Get-Content .env`, `cat .env`, `npm run env:print`, and similar. To check if a variable exists, test its presence (`$env:VAR_NAME` in PowerShell) without revealing the value.
-- For major milestones, suggest running `/archive-session` to sync learnings into KIs and `AI_README.md`.
+- For major milestones, suggest running `/archive-session` to review the whole session and save its learnings.
 
 ## Non-eludable code quality rules
 - **Zero escape-by-suppression:** do not add `eslint-disable`, `@ts-ignore`, `@ts-nocheck`, or broad `any` just to get past a failing task. Fix the cause or leave the case explicitly documented as pending and risky.

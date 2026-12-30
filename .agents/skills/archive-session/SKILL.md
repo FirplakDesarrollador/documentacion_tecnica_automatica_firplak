@@ -1,31 +1,12 @@
 ---
 name: archive-session
-description: Ejecuta el workflow de cierre de sesión (audita cambios y sincroniza aprendizaje en KIs + AI_README).
+description: Guarda en los KI del proyecto y en Mapy (MapyWork) lo aprendido en un chat de trabajo, corrigiendo lo que quedó viejo. Usar cuando el usuario pida archivar o cerrar la sesión, guardar aprendizajes, actualizar los KI o llevar conocimiento a Mapy, y cuando acepte una propuesta de guardar un aprendizaje.
 ---
 
 # /archive-session
 
-## Objetivo
+La fuente de verdad es `.agents/workflows/archive-session.md`. Este archivo no redefine el proceso.
 
-Hacer invocable en Codex el workflow del proyecto para cerrar la sesión y persistir aprendizaje en:
-
-- `.gemini/antigravity/knowledge/` (Knowledge Items / KIs)
-- `AI_README.md`
-
-## Fuente de verdad (SOP)
-
-Este skill **no redefine** el proceso; únicamente lo ejecuta. La fuente de verdad vive en:
-
-- `.agents/workflows/archive-session.md`
-
-## Instrucciones
-
-1. Abre y sigue el workflow `.agents/workflows/archive-session.md` en orden.
-2. Antes de editar KIs, presenta al usuario los “Pilares de Aprendizaje” y pide validación.
-3. Tras la validación, aplica cambios quirúrgicos a los KIs y actualiza `AI_README.md`.
-4. Reporta qué KIs y archivos fueron actualizados.
-
-## Restricciones
-
-- No escribas logs largos en archivos del repo.
-- No reescribas KIs completos: solo agrega/ajusta lo relevante al tema de la sesión.
+1. Lee el workflow completo y síguelo en orden.
+2. No escribas en los KI ni en Mapy antes de que el usuario apruebe la tabla de propuestas.
+3. Si el usuario pidió guardar un solo aprendizaje, aplica los mismos pasos solo a ese.
