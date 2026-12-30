@@ -13,18 +13,33 @@ import {
 } from '@/lib/sap/componentCatalogSync'
 import {
   assertSapWritesEnabled,
+  buildSapWithholdingAssignmentForTarget,
   createSapItem,
   createSapProductTree,
+  createSapWithholdingAssignment,
   deleteSapItem,
   deleteSapProductTree,
+  deleteSapWithholdingAssignment,
   getSapItem,
   getSapItemBom,
   getSapProductTreeUsages,
   getSapProductionOrderUsages,
+  getSapWithholdingAssignments,
   SapServiceLayerError,
   updateSapItem,
   type SapEntityPayload,
+  type SapItemBom,
+  type SapWithholdingAssignment,
 } from '@/lib/sap/serviceLayer'
+import {
+  buildSapCodeItemPayload,
+  createSapCode,
+  diffSapCodeItem,
+  resolveSapCodeEnglishName,
+  SapCodeCreationError,
+  type SapCodeCreationGateway,
+} from '@/lib/sap/sapCodeCreation'
+import { diffWithholdingAssignments, withholdingCopyBlocker } from '@/lib/sap/withholdings'
 import { isPlainObject, sapApiErrorResponse } from '@/app/api/sap/_utils'
 import { updateSapItemStatusAction } from '@/app/engineering/sap-operations/sap-code-creation/actions'
 import {
@@ -71,8 +86,10 @@ type CreationContext = {
   structure: ReturnType<typeof normalizeBomStructure>
   resolvedLines: ReturnType<typeof resolveBomForSku>
   itemPayload: SapEntityPayload
+  withholdingAssignments: SapWithholdingAssignment[]
   treePayload: { treeCode: string; lines: Array<{ ItemCode: string; Quantity: number; Warehouse?: string | null; IssueMethod?: string | null }> }
   missing: string[]
+  blockers: string[]
   warnings: string[]
   componentSync: SapComponentCatalogSyncResult
 }
@@ -174,32 +191,17 @@ function parseRequest(value: unknown): CreationRequest {
   }
 }
 
-function buildItemPayload(source: SapEntityPayload, targetItemCode: string, itemName: string, barcode: string | null): SapEntityPayload {
-  const blocked = new Set([
-    'ItemCode', 'ItemName', 'ForeignName', 'BarCode', 'U_CodBarras', 'U_Color', 'U_PLU', 'U_TypeOC',
-    'odata.metadata', 'odata.etag', 'UpdateDate', 'CreateDate', 'User_Text',
-  ])
-  const payload: SapEntityPayload = {}
-  for (const [key, value] of Object.entries(source)) {
-    if (!blocked.has(key) && value !== undefined) payload[key] = value
-  }
-  payload.ItemCode = targetItemCode
-  payload.ItemName = itemName
-  payload.ForeignName = itemName
-  payload.U_Color = targetItemCode.split('-').at(-1)
-  payload.U_TypeOC = 'MTOSTD'
-  payload.U_CodBarras = barcode ? 'SI' : 'NO'
-  payload.BarCode = barcode
-  payload.U_PLU = targetItemCode
-  payload.Valid = 'tYES'
-  payload.Frozen = 'tNO'
-  return payload
-}
-
-function diffValues(expected: SapEntityPayload, actual: SapEntityPayload): Array<{ field: string; expected: unknown; actual: unknown }> {
-  const fields = ['ItemCode', 'ItemName', 'ForeignName', 'U_Color', 'U_TypeOC', 'U_CodBarras', 'BarCode', 'U_PLU', 'Valid', 'Frozen']
-  return fields.filter(field => JSON.stringify(expected[field] ?? null) !== JSON.stringify(actual[field] ?? null))
-    .map(field => ({ field, expected: expected[field] ?? null, actual: actual[field] ?? null }))
+const sapCodeCreationGateway: SapCodeCreationGateway<SapItemBom> = {
+  createItem: createSapItem,
+  createWithholding: createSapWithholdingAssignment,
+  createTree: createSapProductTree,
+  getItem: getSapItem,
+  getWithholdings: getSapWithholdingAssignments,
+  getTree: getSapItemBom,
+  updateItem: updateSapItem,
+  deleteItem: deleteSapItem,
+  deleteWithholding: deleteSapWithholdingAssignment,
+  deleteTree: deleteSapProductTree,
 }
 
 async function getOptionalSapItem(itemCode: string): Promise<SapEntityPayload | null> {
@@ -401,6 +403,9 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
     `SELECT r.id AS reference_id, r.family_code, r.reference_code, r.product_bom_structure, r.bom_overrides AS reference_bom_overrides,
             v.id AS version_id, v.version_code, v.sku_base, v.bom_overrides AS version_bom_overrides,
             v.final_base_name_es, v.final_base_name_en,
+            (SELECT g.term_en FROM public.glossary g
+              WHERE g.active AND upper(btrim(g.term_es)) = upper(btrim(c.name_color_sap))
+              ORDER BY g.priority DESC LIMIT 1) AS color_name_en,
             c.code_4dig, c.name_color_sap, c.color_mode, c.application_colors_json,
             c.application_material_profiles_json, c.allowed_product_types, c.is_active
        FROM public.product_references r
@@ -428,6 +433,8 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
   const sourceItem = await getSapItem(sourceItemCode)
   const sourceBom = await getSapItemBom(sourceItemCode)
   if (!sourceBom) throw new Error(`SAP no tiene una LdM legible para el SKU de evidencia ${sourceItemCode}.`)
+  const sourceWithholdings = await getSapWithholdingAssignments(sourceItemCode)
+  const withholdingBlocker = withholdingCopyBlocker(sourceItem, sourceItemCode, sourceWithholdings)
 
   const structure = normalizeBomStructure(row.product_bom_structure)
   if (structure.lines.length === 0) throw new Error('La referencia no tiene una BOM V2 publicada con líneas.')
@@ -504,6 +511,12 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
   const colorName = text(row.name_color_sap) || input.colorCode
   const baseName = text(row.final_base_name_es) || text(row.final_base_name_en) || `${familyCode}-${referenceCode}`
   const itemName = `${baseName} ${colorName}`.trim().slice(0, 100)
+  const englishName = resolveSapCodeEnglishName({
+    baseNameEn: text(row.final_base_name_en),
+    baseNameEs: baseName,
+    colorName,
+    colorNameEn: text(row.color_name_en),
+  })
   const barcode = input.barcodeIntent === 'provided'
     ? validateBarcodeValue(input.barcodeValue, 'ean13')
     : { ok: true, normalizedValue: '', errorMessage: null }
@@ -512,7 +525,13 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
     const barcodeRows: Record<string, unknown>[] = await dbQuery(`SELECT sku_complete FROM public.product_skus WHERE barcode_text = $1 LIMIT 1`, [barcode.normalizedValue])
     if (barcodeRows.length > 0) throw new Error(`El código de barras ya está usado por ${text(barcodeRows[0].sku_complete)}.`)
   }
-  const itemPayload = buildItemPayload(sourceItem, targetItemCode, itemName, barcode.normalizedValue || null)
+  const itemPayload = buildSapCodeItemPayload({
+    sourceItem,
+    targetItemCode,
+    itemName,
+    foreignName: englishName.foreignName,
+    barcode: barcode.normalizedValue || null,
+  })
   const treePayload = {
     treeCode: targetItemCode,
     lines: resolvedLines.filter(line => line.resolution_status === 'resolved').map(line => ({
@@ -525,9 +544,12 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
   return {
     referenceId: input.referenceId, versionId: input.versionId, familyCode, referenceCode, versionCode,
     colorCode: input.colorCode, colorName, targetItemCode, sourceItemCode, sourceItem, structure, resolvedLines,
-    itemPayload, treePayload, missing,
+    itemPayload,
+    withholdingAssignments: sourceWithholdings.map(assignment => buildSapWithholdingAssignmentForTarget(targetItemCode, assignment)),
+    treePayload, missing,
+    blockers: [...englishName.blockers, ...(withholdingBlocker ? [withholdingBlocker] : [])],
     warnings: [
-      'El perfil técnico de SAP se tomó de un SKU existente de la referencia; identidad, color, tipo de orden y barcode se generaron explícitamente.',
+      'El perfil técnico de SAP se tomó de un SKU existente de la referencia; identidad, color, tipo de orden, estado y barcode se generaron explícitamente.',
       ...(Object.keys(defaultReferenceProfiles).length > 0
         ? ['Se usaron transitoriamente los perfiles predeterminados de tablero que faltaban en el color; no se modificaron sus reglas guardadas.']
         : []),
@@ -538,6 +560,32 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
     ],
     componentSync,
   }
+}
+
+type ComparisonSummary = {
+  itemCode: string
+  item: SapEntityPayload | null
+  itemDifferences: ReturnType<typeof diffSapCodeItem>
+  withholdingDifferences: ReturnType<typeof diffWithholdingAssignments>
+  treeDifferenceCount: number
+  blockers: string[]
+}
+
+function describeComparison(summary: ComparisonSummary): string {
+  if (!summary.item) return `${summary.itemCode} no existe en SAP.`
+  const lifecycle = readSapItemLifecycleState(summary.item)
+  const { missing, extra } = summary.withholdingDifferences
+  const differences = [
+    ...summary.itemDifferences.map(difference => `${difference.field}: SAP tiene «${String(difference.actual ?? '')}» y se esperaba «${String(difference.expected ?? '')}»`),
+    ...(missing.length > 0 ? [`retenciones que faltan en SAP: ${missing.join(', ')}`] : []),
+    ...(extra.length > 0 ? [`retenciones que sobran en SAP: ${extra.join(', ')}`] : []),
+    ...(summary.treeDifferenceCount > 0 ? [`${summary.treeDifferenceCount} líneas de LdM distintas`] : []),
+  ]
+  return [
+    `Estado actual de ${summary.itemCode}: Valid=${String(lifecycle.valid)}, Frozen=${String(lifecycle.frozen)}.`,
+    differences.length > 0 ? `Diferencias: ${differences.join('; ')}.` : 'Sin diferencias en datos, retenciones ni LdM.',
+    ...summary.blockers,
+  ].join(' ')
 }
 
 async function logOperation(
@@ -553,6 +601,15 @@ async function logOperation(
     operation_type: operationType, item_code: itemCode, dry_run: options?.dryRun ?? false, sap_payload: payload,
     sap_response: response && typeof response === 'object' ? response : {}, success, error_message: errorMessage,
   })
+}
+
+/** The mirror follows SAP: activating the code later moves both to ACTIVO. */
+async function registerInactiveMirrorSku(context: CreationContext): Promise<void> {
+  await dbQuery(
+    `INSERT INTO public.product_skus (version_id, sku_complete, color_code, sap_description_original, barcode_text, barcode_path, status, sku_attrs, naming_stale, naming_stale_at, naming_stale_final_complete_name, naming_stale_sap_description_recommended, updated_at)
+     VALUES ($1, $2, $3, $4, $5, NULL, 'INACTIVO', '{}'::jsonb, true, now(), true, true, now()) ON CONFLICT (sku_complete) DO NOTHING`,
+    [context.versionId, context.targetItemCode, context.colorCode, text(context.itemPayload.ItemName), text(context.itemPayload.BarCode) || null],
+  )
 }
 
 export async function getSapCodeCreation() {
@@ -630,37 +687,56 @@ export async function postSapCodeCreation(request: Request) {
     if (input.action === 'compare') {
       const actualLines = existingBom?.lines ?? []
       const treeDiff = expectedTree.filter(expected => !actualLines.some(actual => actual.ItemCode === expected.ItemCode && actual.Quantity === expected.Quantity))
-      return NextResponse.json({ success: true, mode: 'compare', targetItemCode: context.targetItemCode, itemExists: Boolean(existing), itemDifferences: existing ? diffValues(context.itemPayload, existing) : [], treeExists: Boolean(existingBom), treeDifferences: treeDiff, generatedLineCount: expectedTree.length, actualLineCount: actualLines.length, warnings: context.warnings })
+      const itemDifferences = existing ? diffSapCodeItem(context.itemPayload, existing) : []
+      const withholdingDifferences = existing
+        ? diffWithholdingAssignments(context.withholdingAssignments, await getSapWithholdingAssignments(context.targetItemCode))
+        : { missing: [], extra: [] }
+      const message = describeComparison({
+        itemCode: context.targetItemCode, item: existing, itemDifferences, withholdingDifferences,
+        treeDifferenceCount: treeDiff.length, blockers: context.blockers,
+      })
+      return NextResponse.json({ success: true, mode: 'compare', message, targetItemCode: context.targetItemCode, itemExists: Boolean(existing), itemDifferences, withholdingDifferences, treeExists: Boolean(existingBom), treeDifferences: treeDiff, generatedLineCount: expectedTree.length, actualLineCount: actualLines.length, warnings: context.warnings })
     }
     if (existing) throw new Error(`${context.targetItemCode} ya existe en SAP. Usa Comparar para revisar diferencias.`)
     if (context.missing.length > 0) throw new Error(`La LdM no está completa para ${context.colorCode}: ${context.missing.join(', ')}`)
+    if (context.blockers.length > 0) throw new Error(context.blockers.join(' '))
     if (!input.confirmed) {
       throw new Error('Marca la confirmación explícita antes de crear el artículo y la LdM en SAP.')
     }
     await assertSapWritesEnabled()
-    let createdItem = false
+    const plan = {
+      itemCode: context.targetItemCode,
+      sourceItemCode: context.sourceItemCode,
+      itemPayload: context.itemPayload,
+      withholdingAssignments: context.withholdingAssignments,
+      treePayload: context.treePayload,
+    }
+    const plannedWrites = { item: plan.itemPayload, withholdings: plan.withholdingAssignments, tree: plan.treePayload }
     try {
-      const itemResponse = await createSapItem(context.itemPayload)
-      createdItem = true
-      const treeResponse = await createSapProductTree(context.treePayload)
-      const readback = await getSapItem(context.targetItemCode)
-      const treeReadback = await getSapItemBom(context.targetItemCode)
-      await dbQuery(
-        `INSERT INTO public.product_skus (version_id, sku_complete, color_code, sap_description_original, barcode_text, barcode_path, status, sku_attrs, naming_stale, naming_stale_at, naming_stale_final_complete_name, naming_stale_sap_description_recommended, updated_at)
-         VALUES ($1, $2, $3, $4, $5, NULL, 'ACTIVO', '{}'::jsonb, true, now(), true, true, now()) ON CONFLICT (sku_complete) DO NOTHING`,
-        [context.versionId, context.targetItemCode, context.colorCode, text(context.itemPayload.ItemName), text(context.itemPayload.BarCode) || null],
-      )
-      await logOperation('sap_code_creation', context.targetItemCode, { item: context.itemPayload, tree: context.treePayload }, { itemResponse, treeResponse, readback, treeReadback }, true)
-      return NextResponse.json({ success: true, mode: 'create', itemCode: context.targetItemCode, lineCount: treeReadback?.lines.length ?? context.treePayload.lines.length, barcode: context.itemPayload.BarCode ?? null })
+      const created = await createSapCode(plan, sapCodeCreationGateway, () => registerInactiveMirrorSku(context))
+      await logOperation('sap_code_creation', plan.itemCode, plannedWrites, created, true)
+      const differences = created.itemDifferences.map(difference => difference.field)
+      return NextResponse.json({
+        success: true,
+        mode: 'create',
+        itemCode: plan.itemCode,
+        lineCount: created.treeReadback?.lines.length ?? plan.treePayload.lines.length,
+        barcode: plan.itemPayload.BarCode ?? null,
+        itemDifferences: created.itemDifferences,
+        message: `${plan.itemCode} quedó creado INACTIVO en SAP con su LdM. Retenciones copiadas de ${plan.sourceItemCode}: ${created.withholdingsReadback.length}. Actívalo solo al final del proceso.${differences.length > 0 ? ` SAP guardó distinto: ${differences.join(', ')}.` : ''}`,
+      })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Error creando el código SAP.'
-      let compensation = 'no_aplicada'
-      if (createdItem) {
-        try { await deleteSapItem(context.targetItemCode); compensation = 'item_borrado' }
-        catch { try { await updateSapItem(context.targetItemCode, { Valid: 'tNO', Frozen: 'tYES' }); compensation = 'item_inactivado' } catch { compensation = 'pendiente_revision' } }
+      if (error instanceof SapCodeCreationError) {
+        await logOperation(
+          'sap_code_creation_rollback',
+          plan.itemCode,
+          { ...plannedWrites, compensation: error.compensation.status, compensation_leftovers: error.compensation.leftovers },
+          {},
+          false,
+          error.message,
+        )
       }
-      await logOperation('sap_code_creation_rollback', context.targetItemCode, { item: context.itemPayload, tree: context.treePayload, compensation }, {}, false, message)
-      throw new Error(`${message} Compensación: ${compensation}.`)
+      throw error
     }
   } catch (error) { return sapApiErrorResponse(error) }
 }

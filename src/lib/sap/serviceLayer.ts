@@ -4,6 +4,9 @@ import { request as httpsRequest, type RequestOptions } from 'node:https'
 import type { IncomingHttpHeaders } from 'node:http'
 import { dbQuery } from '@/lib/supabase'
 import { buildSapItemCodeFilter, splitSapItemCodeBatches } from './itemCodeBatching'
+import { sapSalesWithholdingFields } from './withholdings'
+
+export { sapSalesWithholdingFields }
 
 export type SapEntityPayload = Record<string, unknown>
 
@@ -441,16 +444,6 @@ function normalizeRequiredCode(value: string, fieldName: string): string {
     })
   }
   return normalized
-}
-
-function isSapFlagEnabled(value: unknown): boolean {
-  return value === true || value === 'tYES' || value === 'YES'
-}
-
-export function sapSalesWithholdingFields(sourceItem: SapEntityPayload): SapEntityPayload {
-  return {
-    WTLiable: isSapFlagEnabled(sourceItem.SalesItem) ? sourceItem.WTLiable : 'tNO',
-  }
 }
 
 export async function sapWritesEnabled(): Promise<boolean> {
@@ -1911,6 +1904,15 @@ export async function createSapWithholdingAssignment(
       U_WTCode: withholdingCode,
       U_WTName: withholdingName,
     },
+  })
+}
+
+/** Withholding rows live in a user table: SAP does not remove them when their item is deleted. */
+export async function deleteSapWithholdingAssignment(assignmentCode: string): Promise<unknown> {
+  await assertSapWritesEnabled()
+  const normalizedCode = normalizeRequiredCode(assignmentCode, 'Code')
+  return sapServiceLayerRequest(`/U_HBT_ARTICULORET(${encodeODataString(normalizedCode)})`, {
+    method: 'DELETE',
   })
 }
 

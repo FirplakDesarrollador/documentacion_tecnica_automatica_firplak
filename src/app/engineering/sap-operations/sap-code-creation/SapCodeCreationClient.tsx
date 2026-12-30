@@ -21,7 +21,10 @@ type Prepared = {
     sourceItemCode: string
     colorName: string
     resolvedLines: Array<{ resolved_item_code: string; qty: number; resolution_status: string }>
+    itemPayload: Record<string, unknown>
+    withholdingAssignments: Array<{ Code: string; U_WTCode: string; U_WTName: string }>
     missing: string[]
+    blockers: string[]
     warnings: string[]
   }
   existing: boolean
@@ -72,6 +75,41 @@ function statusClass(lifecycle: Inspection['lifecycle']): string {
   return 'bg-amber-50 text-amber-800'
 }
 
+function PreparedItemPreview({ prepared }: { prepared: Prepared }) {
+  const { itemPayload, withholdingAssignments, sourceItemCode, blockers } = prepared.context
+  const foreignName = itemValue(itemPayload, 'ForeignName')
+  return (
+    <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+      <h3 className="font-semibold">{prepared.existing ? 'Este código ya existe en SAP. Así lo generaría SamiGen' : 'Así se creará en SAP'}</h3>
+      <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-[180px_1fr]">
+        <dt className="font-medium">Artículo</dt>
+        <dd className="break-words font-mono">{itemValue(itemPayload, 'ItemCode')}</dd>
+        <dt className="font-medium">Descripción</dt>
+        <dd className="break-words">{itemValue(itemPayload, 'ItemName')}</dd>
+        <dt className="font-medium">Nombre en inglés</dt>
+        <dd className={`break-words ${foreignName ? '' : 'font-semibold text-rose-700'}`}>{foreignName || 'Falta la traducción'}</dd>
+        <dt className="font-medium">Estado inicial</dt>
+        <dd>Inactivo (Valid = {itemValue(itemPayload, 'Valid')}, Frozen = {itemValue(itemPayload, 'Frozen')}). Se activa al final del proceso.</dd>
+        <dt className="font-medium">Sujeto a retención</dt>
+        <dd>{itemValue(itemPayload, 'WTLiable') === 'tYES' ? 'Sí' : 'No'}</dd>
+        <dt className="font-medium">Retenciones</dt>
+        <dd>
+          {withholdingAssignments.length === 0
+            ? <p>El artículo origen {sourceItemCode} no tiene retenciones asignadas.</p>
+            : <><p>Copiadas de {sourceItemCode}:</p><ul className="list-disc pl-5">{withholdingAssignments.map(assignment => <li key={assignment.Code}>{assignment.U_WTCode} · {assignment.U_WTName}</li>)}</ul></>}
+        </dd>
+      </dl>
+      {blockers.length > 0 ? (
+        <div className="mt-3 rounded-md border border-rose-200 bg-rose-50 p-3 text-rose-700">
+          <p className="font-semibold">{prepared.existing ? 'Datos por completar' : 'No se puede crear todavía'}</p>
+          <ul className="list-disc pl-5">{blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>
+          <Link href="/configuration/glossary" className="mt-2 inline-block font-semibold underline">Abrir el glosario</Link>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export default function SapCodeCreationClient({ canManageSapCodes }: { canManageSapCodes: boolean }) {
   const [references, setReferences] = useState<Reference[]>([])
   const [referenceId, setReferenceId] = useState('')
@@ -118,6 +156,8 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
   }
 
   const selectedReference = references.find(item => item.reference_id === referenceId)
+  const canCreatePrepared = canManageSapCodes && prepared !== null && !prepared.existing
+    && prepared.context.missing.length === 0 && prepared.context.blockers.length === 0
   const targetItemCode = selectedReference
     ? `V${selectedReference.family_code}-${selectedReference.reference_code}-000-${colorCode.padStart(4, '0')}`.toUpperCase()
     : ''
@@ -177,8 +217,9 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
         setCreateConfirmed(false)
         setComponentSyncConfirmed(false)
       } else {
-        setFinalResult(payload)
+        // inspectItem clears the previous result, so the creation summary is set after it.
         if (action === 'create' && typeof payload.itemCode === 'string') await inspectItem(payload.itemCode)
+        setFinalResult(payload)
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'La operación de creación falló.')
@@ -393,13 +434,14 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
           <div className="mt-4 flex flex-wrap gap-2">
             <button disabled={busy || !referenceId} onClick={() => void runCreation('prepare')} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Procesando…' : 'Preparar y validar'}</button>
             {prepared?.existing ? <button disabled={busy} onClick={() => void runCreation('compare')} className="rounded-md border border-amber-500 px-4 py-2 text-sm font-semibold text-amber-700 disabled:opacity-50">Comparar con SAP</button> : null}
-            {prepared && !prepared.existing && prepared.context.missing.length === 0 && canManageSapCodes ? <button disabled={busy || !createConfirmed} onClick={() => void runCreation('create')} className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Crear Item + LdM en SAP</button> : null}
+            {canCreatePrepared ? <button disabled={busy || !createConfirmed} onClick={() => void runCreation('create')} className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Crear Item + LdM en SAP</button> : null}
           </div>
-          {prepared && !prepared.existing && prepared.context.missing.length === 0 && canManageSapCodes ? (
+          {prepared ? <PreparedItemPreview prepared={prepared} /> : null}
+          {canCreatePrepared ? (
             <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <label className="flex items-start gap-2 font-semibold">
                 <input type="checkbox" checked={createConfirmed} onChange={event => setCreateConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4" />
-                Confirmo crear en SAP el artículo y su LdM exactamente como fueron preparados.
+                Confirmo crear en SAP el artículo inactivo, sus retenciones y su LdM exactamente como fueron preparados.
               </label>
             </div>
           ) : null}

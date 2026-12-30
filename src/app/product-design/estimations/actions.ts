@@ -25,6 +25,7 @@ import {
   type SapWithholdingAssignment,
   updateSapItem,
 } from '@/lib/sap/serviceLayer'
+import { withholdingAssignmentsMatch, withholdingCopyBlocker } from '@/lib/sap/withholdings'
 import { loadFullSapBomHierarchy, type FullSapBomNode } from '@/lib/sap/fullBomHierarchy'
 import { dbQuery } from '@/lib/supabase'
 import {
@@ -1327,28 +1328,10 @@ type SapWithholdingDefinition = {
   previewFields: Array<{ field: string; value: string }>
 }
 
-function canonicalSapValue(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalSapValue).join(',')}]`
-  if (value && typeof value === 'object') {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([key, entry]) => `${key}:${canonicalSapValue(entry)}`)
-      .join(',')}}`
-  }
-  return JSON.stringify(value) ?? 'undefined'
-}
-
-function sapItemRequiresWithholding(item: SapEntityPayload): boolean {
-  const value = item.WTLiable
-  const isSalesItem = item.SalesItem === true || item.SalesItem === 'tYES' || item.SalesItem === 'YES'
-  return isSalesItem && (value === true || value === 'tYES' || value === 'YES')
-}
-
 async function readSapWithholdingDefinition(item: SapEntityPayload, itemCode: string): Promise<SapWithholdingDefinition> {
   const assignments = await getSapWithholdingAssignments(itemCode)
-  if (sapItemRequiresWithholding(item) && assignments.length === 0) {
-    throw new Error(`El artículo origen ${itemCode} exige retención, pero SAP no expuso códigos, tarifas o vigencias asignados. La creación fue bloqueada.`)
-  }
+  const blocker = withholdingCopyBlocker(item, itemCode, assignments)
+  if (blocker) throw new Error(blocker)
   return {
     assignments,
     previewFields: assignments.flatMap(assignment => [
@@ -1360,9 +1343,7 @@ async function readSapWithholdingDefinition(item: SapEntityPayload, itemCode: st
 
 async function withholdingDefinitionsMatch(expected: SapWithholdingDefinition, item: SapEntityPayload): Promise<boolean> {
   const actual = await readSapWithholdingDefinition(item, String(item.ItemCode ?? 'artículo creado'))
-  const expectedCodes = expected.assignments.map(assignment => `${assignment.U_WTCode}|${assignment.U_WTName}`).sort()
-  const actualCodes = actual.assignments.map(assignment => `${assignment.U_WTCode}|${assignment.U_WTName}`).sort()
-  return canonicalSapValue(expectedCodes) === canonicalSapValue(actualCodes)
+  return withholdingAssignmentsMatch(expected.assignments, actual.assignments)
 }
 
 function normalizedSapName(value: unknown): string {
