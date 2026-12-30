@@ -23,7 +23,9 @@ import {
   describePrintApplicability,
   getPrintDocumentTypeLabel,
   hasPrintApplicabilityRules,
+  isPrintableDocumentType,
   normalizePrintApplicability,
+  normalizePrintDocumentType,
 } from '@/lib/templates/printDocumentSelection'
 import {
   getCatalogScopeLabel,
@@ -187,7 +189,11 @@ export default async function TemplatesPage() {
                                     </TableCell>
                                     <TableCell>
                                         <div className="flex flex-col items-start gap-1">
-                                            <TemplateProductionToggle id={template.id} enabled={template.production_enabled === true} />
+                                            {isPrintableDocumentType(normalizePrintDocumentType(template.document_type)) ? (
+                                                <TemplateProductionToggle id={template.id} enabled={template.production_enabled === true} />
+                                            ) : (
+                                                <span className="text-xs text-slate-500">Solo descarga</span>
+                                            )}
                                             {isCoreTemplate && hasPrintApplicabilityRules(printApplicability) && (
                                                 <span className="max-w-[220px] text-[10px] leading-tight text-slate-500">
                                                     {describePrintApplicability(printApplicability)}

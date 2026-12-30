@@ -24,6 +24,7 @@ import { isExternalDatasetSchemaCompatible } from '@/lib/templates/externalDatas
 import {
     canSeeDraftPrintTemplates,
     extractPrintCatalogFacts,
+    isPrintableDocumentType,
     scorePrintApplicability,
 } from '@/lib/templates/printDocumentSelection'
 import { getPrintTemplateGate } from '@/lib/templates/printTemplatesServer'
@@ -250,6 +251,11 @@ export async function POST(req: Request) {
         const printGate = await getPrintTemplateGate(payload.templateId)
         if (!printGate) {
             return NextResponse.json({ error: 'Plantilla no encontrada o inactiva' }, { status: 404 })
+        }
+        if (!isPrintableDocumentType(printGate.documentType)) {
+            return NextResponse.json({
+                error: 'Las fichas técnicas no se imprimen: descárgalas desde Generar',
+            }, { status: 403 })
         }
         if (!printGate.productionEnabled && !canSeeDraftPrintTemplates(guard.access)) {
             return NextResponse.json({ error: 'La plantilla no está habilitada para producción' }, { status: 403 })

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { dbQuery } from '@/lib/supabase'
 import {
+    isPrintableDocumentType,
     normalizePrintApplicability,
     normalizePrintDocumentType,
     type PrintApplicability,
@@ -35,7 +36,10 @@ function mapPrintTemplateRow(row: PrintTemplateRow): PrintTemplateOption {
     }
 }
 
-/** Plantillas que el usuario puede usar en /print: las apagadas solo para administradores y diseñadores. */
+/**
+ * Plantillas que el usuario puede usar en /print: las apagadas solo para administradores y diseñadores,
+ * y los tipos que no se imprimen (ficha técnica) para nadie.
+ */
 export async function loadVisiblePrintTemplates(canSeeDrafts: boolean): Promise<PrintTemplateOption[]> {
     const rows = await dbQuery(
         `SELECT ${PRINT_TEMPLATE_COLUMNS}
@@ -45,7 +49,9 @@ export async function loadVisiblePrintTemplates(canSeeDrafts: boolean): Promise<
          ORDER BY t.name ASC`
     ) as PrintTemplateRow[]
 
-    return (rows || []).map(mapPrintTemplateRow)
+    return (rows || [])
+        .map(mapPrintTemplateRow)
+        .filter((template) => isPrintableDocumentType(template.document_type))
 }
 
 export type PrintTemplateGate = {

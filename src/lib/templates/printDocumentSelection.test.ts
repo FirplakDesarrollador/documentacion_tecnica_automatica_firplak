@@ -5,7 +5,10 @@ import {
     describeLabelLayout,
     getCatalogTargetIdForScope,
     intersectPrintCandidates,
+    isPrintableDocumentType,
     normalizePrintApplicability,
+    normalizePrintDocumentType,
+    PRINT_DOCUMENT_TYPES,
     rankCoreTemplatesForRecord,
     rankDatasetTemplates,
     resolveEffectivePrintTemplateId,
@@ -37,6 +40,12 @@ const template = (id: string, overrides: Partial<PrintTemplateCandidateSource> =
     is_print_default: false,
     production_enabled: true,
     ...overrides,
+})
+
+test('tech sheets are valid documents but never printable', () => {
+    assert.equal(normalizePrintDocumentType('tech_sheet'), 'tech_sheet')
+    assert.deepEqual(PRINT_DOCUMENT_TYPES.filter(isPrintableDocumentType), ['label', 'instruction', 'manual'])
+    assert.equal(isPrintableDocumentType(normalizePrintDocumentType(null)), true)
 })
 
 test('normalizes applicability from JSON strings, comma lists and casing', () => {

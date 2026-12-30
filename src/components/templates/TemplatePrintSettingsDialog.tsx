@@ -24,6 +24,7 @@ import {
 import {
     buildLabelLayout,
     describePrintApplicability,
+    isPrintableDocumentType,
     labelLayoutKey,
     normalizePrintApplicability,
     normalizePrintDocumentType,
@@ -150,6 +151,7 @@ export function TemplatePrintSettingsDialog(props: TemplatePrintSettingsDialogPr
 
     const applicability = settings.print_applicability
     const isLabel = settings.document_type === 'label'
+    const isPrintable = isPrintableDocumentType(settings.document_type)
     const labelLayout = buildLabelLayout(layoutDraft)
     const isLayoutIncomplete = isCoreCatalog && isLabel && Boolean(layoutDraft.panelCount) && labelLayout === null
     const effectiveSettings: TemplatePrintSettingsInput = {
@@ -256,15 +258,19 @@ export function TemplatePrintSettingsDialog(props: TemplatePrintSettingsDialogPr
                             </select>
                         </div>
                         <div className="flex flex-col gap-2 justify-end">
-                            <label className="flex items-center gap-2 text-sm text-slate-700">
-                                <input
-                                    type="checkbox"
-                                    checked={settings.production_enabled}
-                                    onChange={(e) => updateSettings({ production_enabled: e.target.checked })}
-                                    className="h-4 w-4 accent-indigo-600"
-                                />
-                                Habilitada para producción
-                            </label>
+                            {isPrintable ? (
+                                <label className="flex items-center gap-2 text-sm text-slate-700">
+                                    <input
+                                        type="checkbox"
+                                        checked={settings.production_enabled}
+                                        onChange={(e) => updateSettings({ production_enabled: e.target.checked })}
+                                        className="h-4 w-4 accent-indigo-600"
+                                    />
+                                    Habilitada para producción
+                                </label>
+                            ) : (
+                                <p className="text-sm text-slate-500">Solo descarga: no aparece en Impresión.</p>
+                            )}
                             <label className="flex items-center gap-2 text-sm text-slate-700">
                                 <input
                                     type="checkbox"

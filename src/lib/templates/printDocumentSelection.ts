@@ -22,6 +22,13 @@ export function isPrintDocumentType(value: unknown): value is PrintDocumentType 
     return typeof value === 'string' && (PRINT_DOCUMENT_TYPES as readonly string[]).includes(value)
 }
 
+/** La ficha técnica se descarga y se comparte; nunca se ofrece ni se acepta como impresión. */
+const NON_PRINTABLE_DOCUMENT_TYPES: readonly PrintDocumentType[] = ['tech_sheet']
+
+export function isPrintableDocumentType(type: PrintDocumentType): boolean {
+    return !NON_PRINTABLE_DOCUMENT_TYPES.includes(type)
+}
+
 export function normalizePrintDocumentType(value: unknown): PrintDocumentType {
     return isPrintDocumentType(value) ? value : 'label'
 }
