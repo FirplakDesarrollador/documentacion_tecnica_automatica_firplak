@@ -1,3 +1,5 @@
+import { getCatalogFamilyCode } from '../engine/itemFamilyCode';
+
 export interface ParsedSku {
   sku_complete: string;
   sku_base: string;
@@ -14,7 +16,7 @@ export function parseSkuComplete(skuCompleteRaw: string): ParsedSku {
     throw new Error(`SKU_COMPLETE inválido: "${sku_complete}"`);
   }
   const sku_base = `${parts[0]}-${parts[1]}-${parts[2]}`;
-  const family_code = parts[0].toUpperCase().startsWith('V') ? parts[0].substring(1) : parts[0];
+  const family_code = getCatalogFamilyCode(parts[0]);
   return {
     sku_complete,
     sku_base,

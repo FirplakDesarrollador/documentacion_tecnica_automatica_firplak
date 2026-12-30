@@ -2,6 +2,7 @@ import { dbQuery } from '@/lib/supabase'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { composeProductBySku } from './product_composer'
 import { buildEffectiveProductContext } from './effectiveProduct'
+import { getCatalogFamilyCode } from './itemFamilyCode'
 
 export interface ParsedCodeResult {
     familia_code: string | null
@@ -130,27 +131,25 @@ export async function parseProductCode(
 
     const parts = code.split('-')
     if (parts.length >= 4) {
-        let fam = parts[0]
-        if (fam.toUpperCase().startsWith('V')) {
-            fam = fam.substring(1)
-        }
-        result.familia_code = fam
-
+        const familyCode = getCatalogFamilyCode(parts[0])
+        result.familia_code = familyCode
         result.ref_code = parts[1]
         result.version_code = parts[2]
         result.color_code = parts[3]
         result.sku_base = parts.slice(0, 3).join('-')
 
-        let lookupFamilia = result.familia_code
-        if (lookupFamilia.toUpperCase().startsWith('V')) {
-            lookupFamilia = lookupFamilia.substring(1)
-        }
-
         try {
              
             const rows = await dbQuery(
-                `SELECT family_code, product_type, use_destination, zone_home, assembled_default, rh_default, allowed_lines FROM public.families WHERE family_code = '${lookupFamilia.replace(/'/g, "''")}' LIMIT 1`
-            ) as any[]
+                `SELECT family_code, product_type, use_destination, zone_home, assembled_default, rh_default, allowed_lines FROM public.families WHERE family_code = '${familyCode.replace(/'/g, "''")}' LIMIT 1`
+            ) as Array<{
+                product_type: string | null
+                use_destination: string | null
+                zone_home: string | null
+                assembled_default: boolean
+                rh_default: boolean
+                allowed_lines: string[] | null
+            }>
             if (rows && rows.length > 0) {
                 const familia = rows[0]
                 result.product_type = familia.product_type

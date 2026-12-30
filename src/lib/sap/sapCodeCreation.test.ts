@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   buildSapCodeItemPayload,
+  buildSapTargetItemCode,
   createSapCode,
   diffSapCodeItem,
   resolveSapCodeColorBlocker,
@@ -98,6 +99,12 @@ async function creationFailure(
   }
   throw new Error('La creación debía fallar.')
 }
+
+test('the target code keeps the letter of the version: V for sales, C for purchases', () => {
+  assert.equal(buildSapTargetItemCode('VBAN05-0002-000', '0437'), 'VBAN05-0002-000-0437')
+  assert.equal(buildSapTargetItemCode('CQUA01-0104-000', '0000'), 'CQUA01-0104-000-0000')
+  assert.throws(() => buildSapTargetItemCode('QUA01-0104-000', '0000'), /debe empezar por V/)
+})
 
 // 1. El código nace inactivo
 

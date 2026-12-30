@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 
 import { type SapItemTargetStatus } from '@/lib/sap/itemLifecycle'
+import { buildSapTargetItemCode } from '@/lib/sap/sapCodeCreation'
 
 type Reference = {
   reference_id: string
@@ -12,6 +13,7 @@ type Reference = {
   product_name: string | null
   version_id: string
   version_code: string
+  sku_base: string
   line_count: number
 }
 
@@ -173,7 +175,7 @@ export default function SapCodeCreationClient({ canManageSapCodes }: { canManage
   // With a color that does not apply there is nothing to create, so its preview and missing components are hidden.
   const preparedDetails = prepared && (prepared.existing || prepared.context.colorBlocker === null) ? prepared : null
   const targetItemCode = selectedReference
-    ? `V${selectedReference.family_code}-${selectedReference.reference_code}-000-${colorCode.padStart(4, '0')}`.toUpperCase()
+    ? buildSapTargetItemCode(selectedReference.sku_base, colorCode.padStart(4, '0'))
     : ''
 
   useEffect(() => {

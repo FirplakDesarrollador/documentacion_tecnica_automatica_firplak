@@ -16,6 +16,15 @@ const COMPARED_ITEM_FIELDS = [
   'ItemCode', 'ItemName', 'ForeignName', 'U_Color', 'U_TypeOC', 'U_CodBarras', 'BarCode', 'U_PLU', 'WTLiable',
 ]
 
+/** The version already stores its code with the item letter: V for finished product, C for purchased items. */
+export function buildSapTargetItemCode(skuBase: string, colorCode: string): string {
+  const normalizedBase = skuBase.trim().toUpperCase()
+  if (!/^[VC][A-Z]{3}\d{2}-[A-Z0-9]+-\d{3}$/.test(normalizedBase)) {
+    throw new Error(`El código base «${skuBase}» no permite armar un código SAP: debe empezar por V (venta) o C (compra).`)
+  }
+  return `${normalizedBase}-${colorCode}`
+}
+
 /** Explains why a color cannot be used on a product, or returns null when the color configuration allows it. */
 export function resolveSapCodeColorBlocker(input: {
   colorCode: string

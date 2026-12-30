@@ -33,6 +33,7 @@ import {
 } from '@/lib/sap/serviceLayer'
 import {
   buildSapCodeItemPayload,
+  buildSapTargetItemCode,
   createSapCode,
   diffSapCodeItem,
   resolveSapCodeColorBlocker,
@@ -427,7 +428,7 @@ async function buildContext(input: CreationRequest): Promise<CreationContext> {
   const familyCode = text(row.family_code)
   const referenceCode = text(row.reference_code)
   const versionCode = text(row.version_code)
-  const targetItemCode = `V${familyCode}-${referenceCode}-${versionCode}-${input.colorCode}`.toUpperCase()
+  const targetItemCode = buildSapTargetItemCode(text(row.sku_base), input.colorCode)
   const skuRows: Record<string, unknown>[] = await dbQuery(
     `SELECT sku_complete FROM public.product_skus WHERE version_id = $1 AND COALESCE(status, 'ACTIVO') = 'ACTIVO' ORDER BY sku_complete LIMIT 1`,
     [input.versionId],
@@ -635,7 +636,7 @@ export async function getSapCodeCreation() {
   if (guard.response) return guard.response
   try {
     const rows = await dbQuery(
-      `SELECT r.id AS reference_id, r.family_code, r.reference_code, r.product_name, v.id AS version_id,
+      `SELECT r.id AS reference_id, r.family_code, r.reference_code, r.product_name, v.id AS version_id, v.sku_base,
               v.version_code, v.final_base_name_es, v.final_base_name_en,
               jsonb_array_length(COALESCE(r.product_bom_structure->'lines', '[]'::jsonb)) AS line_count
          FROM public.product_references r JOIN public.product_versions v ON v.reference_id = r.id
